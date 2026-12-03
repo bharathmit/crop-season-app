@@ -64,7 +64,7 @@ export async function downloadPDF(r: Report) {
       doc.setFillColor(...c).rect(x, y + 3, 2.6, th - 6, 'F')
       font(6.8, 'bold', darker(c, 0.8)).text(k.label.toUpperCase(), x + 10, y + 12)
       font(12.5, 'bold', neg ? NEG : darker(c, 0.85)).text(cellText({ v: k.value, k: k.kind ?? 'money' }, { header: '' }, true), x + 10, y + 27)
-      if (k.sub) font(6.8, 'normal', MUTED).text(rs(k.sub), x + 10, y + 38)
+      if (k.sub) font(7, 'bold', neg ? NEG : darker(c, 0.7)).text(rs(k.sub), x + 10, y + 38)
     })
     y += th + 16
   }
@@ -162,7 +162,7 @@ export async function downloadPDF(r: Report) {
         }
       })
     // Group heading row: label, then its subtotal in the group colour right beside it (drawn in didDrawCell).
-    const groupRow = (g: Group) => [{ content: '', colSpan: cols.length, styles: { fillColor: [255, 255, 255] as RGB, minCellHeight: 17 }, _group: g }]
+    const groupRow = (g: Group) => [{ content: '', colSpan: cols.length, styles: { fillColor: [255, 255, 255] as RGB, minCellHeight: 19 }, _group: g }]
     const body = s.groups ? s.groups.flatMap((g) => [groupRow(g), ...g.rows.map((cells) => cell(cells, false))]) : s.rows.map((cells) => cell(cells, false))
     if (!body.length) body.push([{ content: s.empty ?? 'No data.', colSpan: cols.length, styles: { halign: 'left', fontStyle: 'normal', textColor: MUTED } }] as never)
     const columnStyles: Record<number, { cellWidth: 'wrap' | 'auto' | number }> = {}
@@ -192,7 +192,7 @@ export async function downloadPDF(r: Report) {
       showFoot: 'lastPage',
       showHead: 'everyPage',
       theme: 'plain',
-      styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 3.2, bottom: 3.2, left: 5, right: 5 }, textColor: INK, overflow: 'linebreak', valign: 'top', lineColor: RULE, lineWidth: { bottom: 0.4 } },
+      styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 3.2, bottom: 3.2, left: 5, right: 5 }, textColor: INK, overflow: 'linebreak', valign: 'top', lineColor: [203, 213, 225], lineWidth: { bottom: 0.6, top: 0, left: 0, right: 0 } },
       headStyles: { fillColor: tone.fill, textColor: tone.text, fontStyle: 'bold', fontSize: 7.5, lineWidth: { bottom: 0.9 }, lineColor: tone.line },
       footStyles: { fillColor: tone.foot ?? tone.fill, textColor: INK, fontStyle: 'bold', lineWidth: { top: 0.9, bottom: 0 }, lineColor: tone.line },
       columnStyles,
@@ -215,10 +215,12 @@ export async function downloadPDF(r: Report) {
         if (raw && typeof raw === 'object' && raw._group) {
           const g = raw._group
           const c = hexRGB(g.color)
-          doc.setFillColor(...(c.map((n) => Math.round(n * 0.14 + 255 * 0.86)) as RGB)).rect(d.cell.x, d.cell.y, d.cell.width, d.cell.height, 'F')
+          // Same look for every group: light tint of the table colour, name and subtotal bold in that colour; thin group-colour edge.
+          const ink = s.tone === 'forest' ? TONES.forest.fill : TONES.navy.fill
+          doc.setFillColor(...(ink.map((n) => Math.round(n * 0.1 + 255 * 0.9)) as RGB)).rect(d.cell.x, d.cell.y, d.cell.width, d.cell.height, 'F')
           doc.setFillColor(...c).rect(d.cell.x, d.cell.y, 3, d.cell.height, 'F')
-          font(8.5, 'bold').text(g.label, d.cell.x + 9, d.cell.y + 11.5)
-          if (g.right) font(8.5, 'bold', darker(c)).text(rs(g.right), d.cell.x + 9 + doc.getTextWidth(g.label) + 14, d.cell.y + 11.5)
+          font(9.5, 'bold', ink).text(g.label, d.cell.x + 9, d.cell.y + 13)
+          if (g.right) doc.text(rs(g.right), d.cell.x + 9 + doc.getTextWidth(g.label) + 16, d.cell.y + 13)
           return
         }
         // Bar next to the name: length from the amount, colour per row.

@@ -283,7 +283,8 @@ export default function CropReports() {
         sections.push({
           heading: `${lab} · Profit / loss`, tone: 'info', show: { screen: false, excel: false }, boldFirst: true,
           columns: [{ header: 'Metric', pdfWidth: 200 }, { header: 'Total', align: 'right', pdfWidth: 95 }, { header: 'Per acre', align: 'right', pdfWidth: 85 }],
-          rows: plRows(p, ac), note: CASH_NOTE,
+          // Revenue, expense and net are in the tiles at the top.
+          rows: plRows(p, ac).slice(3), note: CASH_NOTE,
         })
       }
       // 2. Each graph followed by its table
@@ -310,7 +311,7 @@ export default function CropReports() {
         })
       }
       // PDF: compact entry rows (item over category, qty × rate, supplier over remarks) so the table fits A4 portrait.
-      const compactCols = (who: string) => [{ header: 'Date', kind: 'date' as const, pdfWidth: 54 }, { header: 'Item / category', pdfWidth: 128, pdfTwoLine: true }, { header: 'Qty × rate', align: 'right' as const, pdfWidth: 96 }, { header: 'Net', kind: 'money' as const, pdfWidth: 62, pdfBold: true }, { header: 'Per acre', kind: 'money' as const, pdfWidth: 56 }, { header: who }]
+      const compactCols = (who: string) => [{ header: 'Date', kind: 'date' as const, pdfWidth: 54 }, { header: 'Item / category', pdfWidth: 128, pdfTwoLine: true }, { header: 'Qty × rate', align: 'right' as const, pdfWidth: 96 }, { header: 'Net', kind: 'money' as const, pdfWidth: 62, pdfBold: true }, { header: 'Per acre', kind: 'money' as const, pdfWidth: 56, pdfBold: true }, { header: who }]
       const compactRow = (t: Entry): Cell[] => [
         t.start_date,
         `${t.item?.name ?? ''}${t.item?.category?.name ? `\n${t.item.category.name}` : ''}`,
@@ -327,7 +328,7 @@ export default function CropReports() {
       sections.push({
         heading: `${lab} · Expense entries by stage`,
         tone: 'navy',
-        sub: `${expLines.length} ${expLines.length === 1 ? 'entry' : 'entries'} · stage order, then date`,
+        sub: `${expLines.length} ${expLines.length === 1 ? 'entry' : 'entries'}, sorted by stage order and then by date.`,
         columns: [{ header: 'Date', kind: 'date' }, { header: 'Category' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Subsidy', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Supplier' }, { header: 'Remarks' }],
         rows: [],
         groups: groupBy(expLines, (t) => t.stage?.name ?? '—', (t) => t.stage?.sort_order ?? 999, stageColour, expSum, (t) => [t.start_date, t.item?.category?.name ?? '', t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, perAc(t.net_amount, ac), t.party, t.remarks]),
@@ -344,7 +345,7 @@ export default function CropReports() {
       sections.push({
         heading: `${lab} · Income entries by category`,
         tone: 'forest',
-        sub: `${incLines.length} ${incLines.length === 1 ? 'entry' : 'entries'} · date order`,
+        sub: `${incLines.length} ${incLines.length === 1 ? 'entry' : 'entries'}, sorted by category and then by date.`,
         columns: [{ header: 'Date', kind: 'date' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Govt bonus', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Buyer' }, { header: 'Remarks' }],
         rows: [],
         groups: groupBy(incLines, (t) => t.item?.category?.name ?? '—', catOrder, (_, i) => ['#22c55e', '#14b8a6', '#0ea5e9', '#84cc16', '#10b981'][i % 5], incSum, (t) => [t.start_date, t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, perAc(t.net_amount, ac), t.party, t.remarks]),
