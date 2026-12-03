@@ -53,6 +53,8 @@ Update at the end of every session: tick what is done, set the current step, add
 - [x] Overall profit by year: crop + farm + machinery (v_overall_profit)
 - [x] CSV download per table + all entries CSV (Excel-ready, UTF-8 BOM); print layout (nav hidden)
 
+- [x] Reports v2: Crops / Machinery / Farm tabs. Crops: dates (season overlap), Active / Closed / All, crop tick list; reports Profit / loss, Compare 2 crops (per acre, A − B), Crops check list (tasks by stage). Machinery / Farm: period, In use / Not in use / All, tick list; Entries list. Every report downloads as PDF (jsPDF + autotable) and Excel (.xlsx, write-excel-file), loaded on demand
+
 ## Phase 6 — Release
 - [ ] Confirm live deploy on GitHub Pages with Supabase secrets set
 - [ ] Use for one season; collect fixes
@@ -94,3 +96,4 @@ Update at the end of every session: tick what is done, set the current step, add
 - 2026-11-04 — Entry form: Stage and Category are dropdowns; stage defaults to the crop's current stage (item's usual stage no longer overrides); 'Others' stage option (created on the crop on first use, listed last, skipped by stage moves). Crop entries: stage dropdown with icon, collapsible stage panels (current stage open) with Expenses / Income sections, stage order then oldest date first; crops open on All. Summary: details line without sowing date / status; 'Change stage' opens a confirm sheet (no one-tap stage change). Responsive check at 360/768/1280.
 - 2026-11-04 — Crop Tasks tab: row 1 Overdue / Open / Done, row 2 All + Add task; collapsible stage panels (current open, overdue badge) with Overdue / Open / Done sections. Task form from a crop: no Crop / Farm / Machine tabs, crop fixed, stage defaults to current with 'Others' option (created on first use). Responsive check at 360/768/1280.
 - 2026-12-03 — Crop Summary: Expense by stage / category rows open a popup (ExpenseDrilldown) listing the row's entries grouped by the other split, with subtotal, per acre, % and bill link. Responsive check at 360/768/1280.
+- 2026-12-03 — Reports rebuilt as Crops / Machinery / Farm tabs with filters, report list and PDF + Excel downloads (one report model → screen, PDF, xlsx). Replaced the old single page (CSV, print, Overall profit by year, all-entries CSV removed). PDF shows 'Rs' (no ₹ glyph in the PDF font). Responsive check at 360/768/1280; downloads checked.

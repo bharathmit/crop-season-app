@@ -28,3 +28,4 @@ Newest first. Each entry: date, decision, reason. Change a decision only with th
 | 2026-11-02 | Multi-crop: crops and stages are master data, not code | App must handle any crop; paddy first |
 
 Requirements analysis doc (source): https://claude.ai/artifact/7P3uv2edwX6jNvt5dtu9ub
+- 2026-12-03 — Reports: three tabs (Crops / Machinery / Farm). Crops reports: Profit / loss, Compare 2 crops, Crops check list (tasks by stage, guidance included). Machinery and Farm: Entries list only. Downloads are real PDF and Excel (.xlsx) files; CSV and Print removed. Overall profit by year table removed (owner chose Entries list only for Farm).
