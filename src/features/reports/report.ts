@@ -5,7 +5,10 @@ export type Kind = 'text' | 'money' | 'number' | 'pct' | 'date' | 'check'
 export type Col = { header: string; kind?: Kind }
 // A cell is a plain value (formatted by its column kind) or a value with its own kind.
 export type Cell = string | number | boolean | null | undefined | { v: number | string | null | undefined; k: Kind }
-export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number }
+// Horizontal bar chart: one or two series per row. `palette`: one colour per row (single series).
+export type Chart = { series: { name: string; color: string }[]; rows: { label: string; values: number[]; extra?: string }[]; palette?: boolean; money?: boolean }
+// A section is a table, or a chart (its columns / rows then hold the same numbers for Excel).
+export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number; chart?: Chart }
 export type Report = { title: string; subtitle: string; fileName: string; sections: Section[]; landscape?: boolean }
 
 export function cellParts(c: Cell, col: Col): { v: Cell; k: Kind } {
@@ -19,7 +22,8 @@ const grouped = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits
 export function cellText(c: Cell, col: Col, pdf = false): string {
   const { v, k } = cellParts(c, col)
   if (k === 'check') return v ? (pdf ? '[x]' : '☑') : pdf ? '[ ]' : '☐'
-  if (v == null || v === '') return k === 'text' ? '' : '—'
+  if (v === '') return ''
+  if (v == null) return k === 'text' ? '' : '—'
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'
   // Labels in a numeric / date column (e.g. "Expense" in a totals row, "25 qtl") print as they are.
   if (typeof v === 'string' && !isValueOf(v, k)) return v
@@ -49,4 +53,44 @@ export function isValueOf(v: string, k: Kind) {
   if (k === 'date') return /^\d{4}-\d{2}-\d{2}/.test(v)
   if (k === 'money' || k === 'number' || k === 'pct') return v.trim() !== '' && Number.isFinite(Number(v))
   return true
+}
+
+// Bar colours (same order as the app's ExpenseBars palette).
+export const PALETTE_HEX = ['#f87171', '#fb923c', '#fbbf24', '#84cc16', '#10b981', '#14b8a6', '#0ea5e9', '#818cf8', '#a78bfa', '#f472b6']
+export const EXPENSE_HEX = '#f87171'
+export const INCOME_HEX = '#22c55e'
+
+// Chart section; the table form (label + one column per series) is what Excel gets.
+export function chartSection(heading: string, chart: Chart, extra?: { sub?: string; note?: string; empty?: string; extraHeader?: string; labelHeader?: string }): Section {
+  const kind: Kind = chart.money === false ? 'number' : 'money'
+  const columns: Col[] = [{ header: extra?.labelHeader ?? '' }, ...chart.series.map((s) => ({ header: s.name, kind })), ...(extra?.extraHeader ? [{ header: extra.extraHeader }] : [])]
+  return {
+    heading, sub: extra?.sub, note: extra?.note, empty: extra?.empty ?? 'No data.', chart, columns,
+    rows: chart.rows.map((r) => [r.label, ...r.values, ...(extra?.extraHeader ? [r.extra ?? ''] : [])]),
+  }
+}
+
+// "Aug 2026" from an ISO date.
+export function monthLabel(iso: string | null | undefined) {
+  if (!iso) return ''
+  const [y, m] = iso.slice(0, 7).split('-').map(Number)
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`
+}
+
+// Expense vs income per month (first → last entry month), as chart rows.
+export function monthRows(lines: { start_date: string; entry_type: string; net_amount: number }[]) {
+  if (!lines.length) return []
+  const keys = lines.map((l) => l.start_date.slice(0, 7)).sort()
+  let [y, m] = keys[0].split('-').map(Number)
+  const last = keys[keys.length - 1]
+  const out: { label: string; values: number[] }[] = []
+  for (let guard = 0; guard < 120; guard++) {
+    const k = `${y}-${String(m).padStart(2, '0')}`
+    const of = (t: string) => lines.filter((l) => l.entry_type === t && l.start_date.startsWith(k)).reduce((s, l) => s + Number(l.net_amount), 0)
+    out.push({ label: monthLabel(k), values: [of('expense'), of('income')] })
+    if (k >= last) break
+    m += 1
+    if (m > 12) { m = 1; y += 1 }
+  }
+  return out
 }

@@ -1,4 +1,4 @@
-import { cellParts, cellText, isNumeric, isValueOf, type Report } from './report'
+import { cellParts, cellText, isNumeric, isValueOf, PALETTE_HEX, type Report } from './report'
 
 // PDF and Excel downloads. Libraries load only when a download is asked for.
 
@@ -22,6 +22,57 @@ export async function downloadPDF(r: Report) {
       doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(90).text(s.sub, margin, y + 8)
       doc.setTextColor(0)
       y += 12
+    }
+    if (s.chart) {
+      // Horizontal bars: label | bar(s) | amount(s).
+      const ch = s.chart
+      const pageW = doc.internal.pageSize.getWidth()
+      const labelW = 130, valueW = 150
+      const barX = margin + labelW, barW = pageW - margin * 2 - labelW - valueW
+      const max = Math.max(1, ...ch.rows.flatMap((r) => r.values.map((v) => Math.abs(v))))
+      const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number]
+      const money = (v: number) => (ch.money === false ? v.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : `${v < 0 ? '-' : ''}Rs ${Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`)
+      y += 8
+      if (ch.series.length > 1) {
+        let lx = margin
+        doc.setFontSize(8)
+        for (const x of ch.series) {
+          doc.setFillColor(...hex(x.color)).rect(lx, y - 6, 8, 8, 'F')
+          doc.setTextColor(60).text(x.name, lx + 11, y + 1)
+          lx += 20 + doc.getTextWidth(x.name)
+        }
+        doc.setTextColor(0)
+        y += 12
+      }
+      if (!ch.rows.length) {
+        doc.setFontSize(8).setTextColor(120).text(s.empty ?? 'No data.', margin, y + 4)
+        doc.setTextColor(0)
+        y += 12
+      }
+      ch.rows.forEach((r, ri) => {
+        const h = r.values.length * 9 + 5
+        if (y + h > pageH - margin) {
+          doc.addPage()
+          y = margin
+        }
+        doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(40)
+        doc.text(doc.splitTextToSize(r.label, labelW - 8)[0], margin, y + 7)
+        r.values.forEach((v, i) => {
+          const color = ch.palette ? PALETTE_HEX[ri % PALETTE_HEX.length] : ch.series[i].color
+          doc.setFillColor(235, 235, 235).rect(barX, y + i * 9 + 1, barW, 7, 'F')
+          doc.setFillColor(...hex(color)).rect(barX, y + i * 9 + 1, Math.max(0.5, (Math.abs(v) / max) * barW), 7, 'F')
+          doc.text(`${money(v)}${i === 0 && r.extra ? `  ${r.extra.replace(/₹/g, 'Rs ')}` : ''}`, barX + barW + 6, y + i * 9 + 7)
+        })
+        doc.setTextColor(0)
+        y += h
+      })
+      if (s.note) {
+        doc.setFontSize(8).setTextColor(90).text(doc.splitTextToSize(s.note, pageW - margin * 2), margin, y + 6)
+        doc.setTextColor(0)
+        y += 12
+      }
+      y += 18
+      continue
     }
     const align = s.columns.map((c) => (isNumeric(c.kind ?? 'text') ? 'right' : c.kind === 'check' ? 'center' : 'left'))
     const row = (cells: unknown[], bold = false) =>

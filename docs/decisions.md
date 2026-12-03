@@ -29,3 +29,4 @@ Newest first. Each entry: date, decision, reason. Change a decision only with th
 
 Requirements analysis doc (source): https://claude.ai/artifact/7P3uv2edwX6jNvt5dtu9ub
 - 2026-12-03 — Reports: three tabs (Crops / Machinery / Farm). Crops reports: Profit / loss, Compare 2 crops, Crops check list (tasks by stage, guidance included). Machinery and Farm: Entries list only. Downloads are real PDF and Excel (.xlsx) files; CSV and Print removed. Overall profit by year table removed (owner chose Entries list only for Farm).
+- 2026-12-03 — Crops reports pick one crop from a dropdown (or All crops in the list); Status filter order All, Active, Closed with All as default.

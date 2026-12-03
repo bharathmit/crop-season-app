@@ -7,7 +7,7 @@ import { supabase } from '../../lib/supabase'
 import { useRows } from '../../lib/useRows'
 import { PickList, Segmented, usePicked } from './filters'
 import ReportView from './ReportView'
-import { safeName, type Report, type Section } from './report'
+import { chartSection, EXPENSE_HEX, INCOME_HEX, monthRows, safeName, type Report, type Section } from './report'
 
 type Kind = 'machinery' | 'farm'
 type Use = 'in' | 'out' | 'all'
@@ -62,8 +62,14 @@ export default function EntityReports({ kind }: { kind: Kind }) {
     const total = (rows: Entry[], type: Entry['entry_type']) => rows.filter((t) => t.entry_type === type).reduce((s, t) => s + Number(t.net_amount), 0)
     const range = period.key === 'custom' ? `${from ? formatDate(from) : '…'} to ${to ? formatDate(to) : '…'}` : PERIOD_TEXT[period.key]
     const sections: Section[] = []
+    // Graphs first (all ticked machines / farms together), then the entries.
+    const all = entries.data
+    const expTotal = total(all, 'expense')
+    const byCat = new Map<string, number>()
+    for (const t of all) if (t.entry_type === 'expense') byCat.set(t.item?.category?.name ?? '—', (byCat.get(t.item?.category?.name ?? '—') ?? 0) + Number(t.net_amount))
+    sections.push(chartSection('Expense by category', { series: [{ name: 'Amount', color: EXPENSE_HEX }], palette: true, rows: [...byCat].sort((x, y) => y[1] - x[1]).map(([label, v]) => ({ label, values: [v], extra: expTotal ? `${Math.round((v / expTotal) * 1000) / 10}%` : '' })) }, { empty: 'No expenses in this period.', extraHeader: '%', labelHeader: 'Category' }))
+    sections.push(chartSection('Expense vs income by month', { series: [{ name: 'Expense', color: EXPENSE_HEX }, { name: 'Income', color: INCOME_HEX }], rows: monthRows(all) }, { empty: 'No entries in this period.', labelHeader: 'Month' }))
     if (chosen.length > 1) {
-      const all = entries.data
       sections.push({
         heading: `All selected ${noun.toLowerCase()}`,
         columns: [{ header: kind === 'machinery' ? 'Machine' : 'Farm' }, { header: 'Entries', kind: 'number' }, { header: 'Expense', kind: 'money' }, { header: 'Income', kind: 'money' }, { header: 'Net', kind: 'money' }],

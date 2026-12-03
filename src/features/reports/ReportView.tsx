@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Check, FileSpreadsheet, FileText } from 'lucide-react'
 import { Button, ErrorText } from '../../components/ui/form'
-import { cellNumber, cellParts, cellText, isNumeric, type Cell, type Col, type Report, type Section } from './report'
+import { cellNumber, cellParts, cellText, isNumeric, PALETTE_HEX, type Cell, type Chart, type Col, type Report, type Section } from './report'
+import { formatINR } from '../../lib/format'
 import { downloadExcel, downloadPDF } from './exporters'
 
 // Tick box for check columns; text for everything else.
@@ -53,7 +54,12 @@ export default function ReportView({ report, loading }: { report: Report | null;
         </div>
       </div>
       <ErrorText>{error}</ErrorText>
-      {report.sections.map((s, i) => <SectionView key={i} s={s} />)}
+      {/* Charts sit two per row on desktop; tables take the full width. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {report.sections.map((s, i) => (
+          <div key={i} className={s.chart ? '' : 'lg:col-span-2'}>{s.chart ? <ChartView s={s} chart={s.chart} /> : <SectionView s={s} />}</div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -127,6 +133,46 @@ function SectionView({ s }: { s: Section }) {
           </>
         )}
       </div>
+      {s.note && <p className="mt-2 text-xs text-stone-500">{s.note}</p>}
+    </section>
+  )
+}
+
+function ChartView({ s, chart }: { s: Section; chart: Chart }) {
+  const max = Math.max(1, ...chart.rows.flatMap((r) => r.values.map((v) => Math.abs(v))))
+  const fmt = (v: number) => (chart.money === false ? v.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : formatINR(v))
+  const two = chart.series.length > 1
+  return (
+    <section className="h-full rounded-2xl border border-stone-200 bg-white p-4">
+      <h4 className="text-sm font-bold text-green-900">{s.heading}</h4>
+      {s.sub && <p className="text-xs text-stone-500">{s.sub}</p>}
+      {two && (
+        <p className="mt-1 flex flex-wrap gap-3 text-xs text-stone-600">
+          {chart.series.map((x) => <span key={x.name} className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: x.color }} />{x.name}</span>)}
+        </p>
+      )}
+      {!chart.rows.length ? (
+        <p className="mt-2 text-sm text-stone-500">{s.empty ?? 'No data.'}</p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {chart.rows.map((r, ri) => (
+            <li key={ri} className="text-sm">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 truncate font-medium text-stone-800">{r.label}</span>
+                <span className="shrink-0 text-right">
+                  {two ? r.values.map((v, i) => <span key={i} className="ml-2 font-semibold" style={{ color: chart.series[i].color }}>{fmt(v)}</span>) : <span className="font-semibold">{fmt(r.values[0])}</span>}
+                  {r.extra && <span className="ml-1 text-xs text-stone-500">{r.extra}</span>}
+                </span>
+              </div>
+              {r.values.map((v, i) => (
+                <div key={i} className="mt-1 h-2 rounded-full bg-stone-100">
+                  <div className="h-2 rounded-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: chart.palette ? PALETTE_HEX[ri % PALETTE_HEX.length] : chart.series[i].color }} />
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
       {s.note && <p className="mt-2 text-xs text-stone-500">{s.note}</p>}
     </section>
   )
