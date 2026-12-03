@@ -122,7 +122,6 @@ export default function CropReports() {
     const d = (label: string, v: Cell): Cell[] => [label, v, '']
     return {
       heading: `${cropLabel(c)} · Crop details & profit / loss`,
-      pdf: { note: CASH_NOTE },
       columns: [{ header: 'Item' }, { header: 'Value', align: 'right' }, { header: 'Per acre', align: 'right' }],
       rows: [],
       groups: [
@@ -143,13 +142,20 @@ export default function CropReports() {
   }
 
   // Stage / category table, all in the same layout: name · amount · per acre · % · total.
-  const splitTable = (heading: string, first: string, rows: { name: string; v: number }[], total: number, acres: number, empty: string): Section => ({
-    heading,
-    columns: [{ header: first }, { header: 'Amount', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: '%', kind: 'pct' }],
-    rows: rows.map((r) => [r.name, r.v, perAc(r.v, acres), total ? Math.round((r.v / total) * 1000) / 10 : 0]),
-    totals: rows.length ? [['Total', total, perAc(total, acres), 100]] : undefined,
-    empty,
-  })
+  const splitTable = (heading: string, first: string, rows: { name: string; v: number }[], total: number, acres: number, empty: string, tone: Section['tone'] = 'expense'): Section => {
+    const toRow = (r: { name: string; v: number }): Cell[] => [r.name, r.v, perAc(r.v, acres), total ? Math.round((r.v / total) * 1000) / 10 : 0]
+    // PDF: rows with an amount only, each name underlined in its own colour.
+    const nonZero = rows.filter((r) => r.v)
+    return {
+      heading, tone,
+      columns: [{ header: first }, { header: 'Amount', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: '%', kind: 'pct' }],
+      rows: rows.map(toRow),
+      totals: rows.length ? [['Total', total, perAc(total, acres), 100]] : undefined,
+      empty,
+      pdf: { rows: nonZero.map(toRow), rowColors: nonZero.map((_, i) => PALETTE_HEX[i % PALETTE_HEX.length]) },
+      pdfTableWidth: 380,
+    }
+  }
 
   let report: Report | null = null
 
@@ -177,7 +183,7 @@ export default function CropReports() {
       fileName: safeName(`Compare ${a.crop_name} ${a.season} ${a.season_year} vs ${b.crop_name} ${b.season} ${b.season_year}`),
       sections: [
         {
-          heading: 'Crop details', columns: [{ header: 'Detail' }, { header: 'A' }, { header: 'B' }],
+          heading: 'Crop details', tone: 'info', columns: [{ header: 'Detail' }, { header: 'A' }, { header: 'B' }],
           rows: [
             detail('Crop', (c) => `${c.crop_name}${c.variety ? ` (${c.variety})` : ''}`), detail('Season', (c) => `${c.season} ${c.season_year}`), detail('Farm', (c) => farmName(c.farm_id)),
             detail('Area', (c) => formatAcres(c.area_acres)), detail('Status', statusText), detail('Current stage', (c) => c.current_stage?.name ?? '—'),
@@ -185,7 +191,7 @@ export default function CropReports() {
           ],
         },
         {
-          heading: 'Profit / loss', sub: ab, columns: [{ header: 'Metric' }, ...cols],
+          heading: 'Profit / loss', tone: 'info', sub: ab, columns: [{ header: 'Metric' }, ...cols],
           rows: [
             line('Total revenue', pa?.revenue, pa?.revenue_per_acre, pb?.revenue, pb?.revenue_per_acre),
             line('Total expense', pa?.expense, pa?.expense_per_acre, pb?.expense, pb?.expense_per_acre),
@@ -199,9 +205,9 @@ export default function CropReports() {
         chartSection('Profit / loss per acre', { series: AB, rows: [{ label: 'Revenue / acre', values: [pa?.revenue_per_acre ?? 0, pb?.revenue_per_acre ?? 0] }, { label: 'Expense / acre', values: [pa?.expense_per_acre ?? 0, pb?.expense_per_acre ?? 0] }, { label: 'Profit / acre', values: [pa?.profit_per_acre ?? 0, pb?.profit_per_acre ?? 0] }] }),
         chartSection('Expense per acre by stage', { series: AB, rows: perAcreChart(stageRows.filter((r) => Number(r.expense_net)), (r) => r.stage_name, (r) => Number(r.expense_net)) }, { empty: 'No expenses.', labelHeader: 'Stage' }),
         chartSection('Expense per acre by category', { series: AB, rows: perAcreChart(exp, (r) => r.category_name, (r) => Number(r.net_total)) }, { empty: 'No expenses.', labelHeader: 'Category' }),
-        { heading: 'Expense by stage', columns: [{ header: 'Stage' }, ...cols], rows: matched(stageRows, (r) => r.stage_name, (r) => Number(r.expense_net)), empty: 'No expenses.' },
-        { heading: 'Expense by category', columns: [{ header: 'Category' }, ...cols], rows: matched(exp, (r) => r.category_name, (r) => Number(r.net_total)), empty: 'No expenses.' },
-        { heading: 'Income by category', columns: [{ header: 'Category' }, ...cols], rows: matched(inc, (r) => r.category_name, (r) => Number(r.net_total)), empty: 'No income yet.' },
+        { heading: 'Expense by stage', tone: 'expense', columns: [{ header: 'Stage' }, ...cols], rows: matched(stageRows, (r) => r.stage_name, (r) => Number(r.expense_net)), empty: 'No expenses.' },
+        { heading: 'Expense by category', tone: 'expense', columns: [{ header: 'Category' }, ...cols], rows: matched(exp, (r) => r.category_name, (r) => Number(r.net_total)), empty: 'No expenses.' },
+        { heading: 'Income by category', tone: 'income', columns: [{ header: 'Category' }, ...cols], rows: matched(inc, (r) => r.category_name, (r) => Number(r.net_total)), empty: 'No income yet.' },
       ],
     }
   }
@@ -233,6 +239,7 @@ export default function CropReports() {
       const acres = chosen.reduce((s, c) => s + Number(c.area_acres), 0)
       sections.push({
         heading: 'All crops',
+        tone: 'info',
         columns: [{ header: 'Crop' }, { header: 'Acres', kind: 'number' }, { header: 'Revenue', kind: 'money' }, { header: 'Expense', kind: 'money' }, { header: 'Profit / loss', kind: 'money' }, { header: 'Profit / acre', kind: 'money' }, { header: 'ROI', kind: 'pct' }],
         rows: ps.map(({ c, p }) => [cropLabel(c), c.area_acres, p?.revenue ?? 0, p?.expense ?? 0, p?.profit ?? 0, p?.profit_per_acre ?? 0, p?.roi_pct]),
         totals: [['Total', acres, sum('revenue'), sum('expense'), sum('profit'), perAc(sum('profit'), acres), sum('expense') ? Math.round((1000 * sum('profit')) / sum('expense')) / 10 : null]],
@@ -257,14 +264,29 @@ export default function CropReports() {
       const exp = { series: [{ name: 'Amount', color: EXPENSE_HEX }], palette: true }
 
       // 1. Crop details + profit / loss
-      sections.push(detailsAndPL(c, p))
+      sections.push({ ...detailsAndPL(c, p), show: { pdf: false } })
+      // PDF: crop details as 4 columns (label, value, label, value), then a narrow profit / loss table.
+      {
+        const dt = detailsAndPL(c, p).groups![0].rows.map((r) => [r[0], r[1]] as Cell[])
+        const half = Math.ceil(dt.length / 2)
+        sections.push({
+          heading: `${lab} · Crop details`, kv: true, tone: 'info', show: { screen: false, excel: false },
+          columns: [{ header: '' }, { header: '' }, { header: '' }, { header: '' }],
+          rows: Array.from({ length: half }, (_, i) => [...dt[i], ...(dt[i + half] ?? ['', ''])]),
+        })
+        sections.push({
+          heading: `${lab} · Profit / loss`, tone: 'info', show: { screen: false, excel: false }, pdfTableWidth: 380,
+          columns: [{ header: 'Metric' }, { header: 'Total', align: 'right' }, { header: 'Per acre', align: 'right' }],
+          rows: plRows(p, ac), note: CASH_NOTE,
+        })
+      }
       // 2. Each graph followed by its table
-      sections.push({ ...chartSection(`${lab} · Expense by stage`, { ...exp, rows: bar(st, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Stage' }), pdfSkip: true })
-      sections.push({ ...splitTable(`${lab} · Expense by stage`, 'Stage', st, expTotal, ac, 'No expenses yet.'), pdfBar: 1 })
-      sections.push({ ...chartSection(`${lab} · Expense by category`, { ...exp, rows: bar(expCats, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Category' }), pdfSkip: true })
-      sections.push({ ...splitTable(`${lab} · Expense by category`, 'Category', expCats, expTotal, ac, 'No expenses yet.'), pdfBar: 1 })
+      sections.push({ ...chartSection(`${lab} · Expense by stage`, { ...exp, rows: bar(st, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Stage' }), show: { pdf: false, excel: false } })
+      sections.push({ ...splitTable(`${lab} · Expense by stage`, 'Stage', st, expTotal, ac, 'No expenses yet.') })
+      sections.push({ ...chartSection(`${lab} · Expense by category`, { ...exp, rows: bar(expCats, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Category' }), show: { pdf: false, excel: false } })
+      sections.push({ ...splitTable(`${lab} · Expense by category`, 'Category', expCats, expTotal, ac, 'No expenses yet.') })
       // 3. Income by category (same table layout), then the month graph
-      sections.push({ ...splitTable(`${lab} · Income by category`, 'Category', incCats, incTotal, ac, 'No income yet.'), pdfBar: 1 })
+      sections.push(splitTable(`${lab} · Income by category`, 'Category', incCats, incTotal, ac, 'No income yet.', 'income'))
       sections.push(chartSection(`${lab} · Expense vs income by month`, { series: [{ name: 'Expense', color: EXPENSE_HEX }, { name: 'Income', color: INCOME_HEX }], rows: monthRows(lines) }, { empty: 'No entries yet.', labelHeader: 'Month' }))
 
       // 4. Expense entries grouped by stage (stage colour), date order inside
@@ -298,6 +320,7 @@ export default function CropReports() {
       const incSum = incLines.reduce((x, t) => x + Number(t.net_amount), 0)
       sections.push({
         heading: `${lab} · Expense entries by stage`,
+        tone: 'expense',
         sub: `${expLines.length} ${expLines.length === 1 ? 'entry' : 'entries'} · stage order, then date`,
         columns: [{ header: 'Date', kind: 'date' }, { header: 'Category' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Subsidy', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Supplier' }, { header: 'Remarks' }],
         rows: [],
@@ -314,6 +337,7 @@ export default function CropReports() {
       const catOrder = (t: Entry) => incCats.findIndex((x) => x.name === (t.item?.category?.name ?? '—'))
       sections.push({
         heading: `${lab} · Income entries by category`,
+        tone: 'income',
         sub: `${incLines.length} ${incLines.length === 1 ? 'entry' : 'entries'} · date order`,
         columns: [{ header: 'Date', kind: 'date' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Govt bonus', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Buyer' }, { header: 'Remarks' }],
         rows: [],
@@ -329,6 +353,8 @@ export default function CropReports() {
       // 6. Final totals
       sections.push({
         heading: `${lab} · Total`,
+        tone: 'info',
+        pdfTableWidth: 380,
         columns: [{ header: '' }, { header: 'Amount', kind: 'money' }, { header: 'Per acre', kind: 'money' }],
         rows: [['Total expense', expSum, perAc(expSum, ac)], ['Total income', incSum, perAc(incSum, ac)]],
         totals: [['Net profit / loss', incSum - expSum, perAc(incSum - expSum, ac)]],

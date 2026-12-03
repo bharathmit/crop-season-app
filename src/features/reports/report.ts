@@ -14,10 +14,18 @@ export type Group = { label: string; color: string; right?: string; rows: Cell[]
 export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number; chart?: Chart; groups?: Group[]
   // Crop (or other subject) the section belongs to: shown before the heading on screen, as a banner in the PDF when it changes.
   part?: string
-  // PDF only: a compact layout of the same data, skip this section (its numbers are in the next table), or draw share bars from column `pdfBar`.
-  pdf?: Partial<Pick<Section, 'columns' | 'rows' | 'groups' | 'totals' | 'sub' | 'note'>>
-  pdfSkip?: boolean
-  pdfBar?: number
+  // Where it appears (default everywhere): e.g. graphs only on screen, a compact layout only in the PDF.
+  show?: { screen?: boolean; pdf?: boolean; excel?: boolean }
+  // PDF only: compact layout of the same data.
+  pdf?: Partial<Pick<Section, 'columns' | 'rows' | 'groups' | 'totals' | 'sub' | 'note' | 'rowColors'>>
+  // Header colour: expense (red), income (green), info (blue), neutral (grey).
+  tone?: 'expense' | 'income' | 'info' | 'neutral'
+  // Label / value pairs without a header row (e.g. crop details in 4 columns).
+  kv?: boolean
+  // PDF: coloured line under the first cell of each body row (e.g. one colour per stage).
+  rowColors?: string[]
+  // PDF table width; default narrow for small tables, full width for wide ones.
+  pdfTableWidth?: number | 'full'
 }
 // Headline figures shown as tiles at the top of the PDF.
 export type Kpi = { label: string; value: number | null; kind?: Kind; sub?: string }

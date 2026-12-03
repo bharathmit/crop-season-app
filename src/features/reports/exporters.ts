@@ -2,27 +2,34 @@ import { alignOf, cellParts, cellText, isNumeric, isValueOf, tintHex, type Group
 
 // PDF and Excel downloads. Libraries load only when a download is asked for.
 
-// Corporate PDF: A4 portrait, one accent colour, light rules (no grid), numbers right-aligned and kept on one line,
-// headline tiles, running header and page numbers.
+// Financial-report PDF: A4 portrait, report date only under the title, headline tiles, compact tables
+// (small tables narrow, wide ones full width), tinted header per table type, zebra rows, page header / footer.
 type RGB = [number, number, number]
 const INK: RGB = [31, 41, 55]
 const MUTED: RGB = [107, 114, 128]
-const RULE: RGB = [209, 213, 219]
-const HEAD: RGB = [243, 244, 246]
+const RULE: RGB = [221, 225, 230]
 const BRAND: RGB = [22, 101, 52]
 const NEG: RGB = [185, 28, 28]
+const ZEBRA: RGB = [244, 246, 249]
+const TONES: Record<string, { fill: RGB; text: RGB; line: RGB }> = {
+  expense: { fill: [254, 226, 226], text: [153, 27, 27], line: [248, 113, 113] },
+  income: { fill: [220, 252, 231], text: [22, 101, 52], line: [74, 222, 128] },
+  info: { fill: [219, 234, 254], text: [30, 64, 175], line: [96, 165, 250] },
+  neutral: { fill: [241, 245, 249], text: [51, 65, 85], line: [148, 163, 184] },
+}
 const hexRGB = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB
+const darker = (c: RGB, f = 0.55): RGB => c.map((n) => Math.round(n * f)) as RGB
 const rs = (s: string) => s.replace(/₹/g, 'Rs ')
 
 export async function downloadPDF(r: Report) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
   const doc = new jsPDF({ orientation: r.landscape ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' })
   const M = 40
-  const TOP = 58 // content top on pages after the first (room for the running header)
+  const TOP = 56
   const W = doc.internal.pageSize.getWidth()
   const H = doc.internal.pageSize.getHeight()
   const CW = W - M * 2
-  const BOTTOM = H - 46
+  const BOTTOM = H - 44
   const font = (size: number, style: 'normal' | 'bold' = 'normal', color: RGB = INK) => doc.setFont('helvetica', style).setFontSize(size).setTextColor(...color)
   let y = M
   const room = (need: number) => {
@@ -31,63 +38,65 @@ export async function downloadPDF(r: Report) {
       y = TOP
     }
   }
+  const made = /Made (\d{2}-\d{2}-\d{4})/.exec(r.subtitle)?.[1] ?? ''
 
-  // Title block
+  // Title block: app name, title, report date.
   doc.setFillColor(...BRAND).rect(0, 0, W, 5, 'F')
-  font(7.5, 'bold', BRAND).text('CROP SEASON MANAGER', M, y + 4)
-  font(16, 'bold').text(doc.splitTextToSize(r.title, CW), M, y + 24)
-  font(8.5, 'normal', MUTED).text(doc.splitTextToSize(rs(r.subtitle), CW), M, y + 40)
-  y += 52
+  font(7.5, 'bold', BRAND).text('CROP SEASON MANAGER', M, y + 2)
+  const title = doc.splitTextToSize(r.title, CW)
+  font(15, 'bold').text(title, M, y + 20)
+  y += 20 + (title.length - 1) * 17
+  if (made) font(8.5, 'normal', MUTED).text(`Report date: ${made}`, M, y + 15)
+  y += 24
   doc.setDrawColor(...RULE).setLineWidth(0.8).line(M, y, W - M, y)
-  y += 16
+  y += 12
 
   // Headline tiles
   if (r.kpis?.length) {
-    const n = r.kpis.length, gap = 8, tw = (CW - gap * (n - 1)) / n, th = 50
+    const n = r.kpis.length, gap = 8, tw = (CW - gap * (n - 1)) / n, th = 44
     r.kpis.forEach((k, i) => {
       const x = M + i * (tw + gap)
       doc.setFillColor(249, 250, 251).setDrawColor(...RULE).setLineWidth(0.6).roundedRect(x, y, tw, th, 3, 3, 'FD')
       doc.setFillColor(...BRAND).rect(x, y + 3, 2.2, th - 6, 'F')
-      font(7, 'bold', MUTED).text(k.label.toUpperCase(), x + 10, y + 14)
+      font(6.8, 'bold', MUTED).text(k.label.toUpperCase(), x + 10, y + 12)
       const neg = k.value != null && k.value < 0 && (k.kind ?? 'money') === 'money'
-      font(12.5, 'bold', neg ? NEG : INK).text(cellText({ v: k.value, k: k.kind ?? 'money' }, { header: '' }, true), x + 10, y + 31)
-      if (k.sub) font(7, 'normal', MUTED).text(rs(k.sub), x + 10, y + 43)
+      font(12, 'bold', neg ? NEG : INK).text(cellText({ v: k.value, k: k.kind ?? 'money' }, { header: '' }, true), x + 10, y + 27)
+      if (k.sub) font(6.8, 'normal', MUTED).text(rs(k.sub), x + 10, y + 38)
     })
-    y += th + 20
+    y += th + 16
   }
 
   let part = ''
-  const parts = new Set(r.sections.map((s) => s.part).filter(Boolean))
-  for (const base of r.sections) {
-    if (base.pdfSkip) continue
+  const visible = r.sections.filter((s) => s.show?.pdf !== false)
+  const parts = new Set(visible.map((s) => s.part).filter(Boolean))
+  for (const base of visible) {
     const s = { ...base, ...base.pdf }
 
-    // Subject banner when it changes (only when the report covers more than one).
     if (parts.size > 1 && s.part && s.part !== part) {
       part = s.part
       room(90)
       doc.setFillColor(...BRAND).rect(M, y, CW, 20, 'F')
       font(10, 'bold', [255, 255, 255]).text(s.part, M + 8, y + 13.5)
-      y += 32
+      y += 30
     }
 
-    // Section heading (kept with at least a few lines of its content)
-    room(s.chart ? 90 : 70)
+    room(s.chart ? 80 : 60)
     font(10.5, 'bold', BRAND).text(s.heading, M, y)
     y += 4
     if (s.sub) {
-      font(7.5, 'normal', MUTED).text(rs(s.sub), M, y + 9)
-      y += 11
+      font(7.5, 'normal', MUTED).text(rs(s.sub), M, y + 8)
+      y += 10
     }
     y += 4
 
     if (s.chart) {
+      // Bars with each amount printed in its series colour.
       const ch = s.chart
-      const labelW = 90, valueW = 150
-      const barX = M + labelW, barW = Math.min(260, CW - labelW - valueW)
+      const labelW = 80, valueW = 90
+      const barX = M + labelW, barW = Math.min(280, CW - labelW - valueW)
       const max = Math.max(1, ...ch.rows.flatMap((x) => x.values.map((v) => Math.abs(v))))
       const fmt = (v: number) => cellText({ v, k: ch.money === false ? 'number' : 'money' }, { header: '' }, true)
-      y += 6
+      y += 4
       if (ch.series.length > 1) {
         let lx = M
         for (const x of ch.series) {
@@ -102,98 +111,108 @@ export async function downloadPDF(r: Report) {
         y += 14
       }
       for (const row of ch.rows) {
-        const h = row.values.length * 8 + 7
+        const h = row.values.length * 9 + 6
         room(h)
-        font(8, 'normal').text(doc.splitTextToSize(row.label, labelW - 8)[0], M, y + 7)
+        font(8, 'bold').text(doc.splitTextToSize(row.label, labelW - 8)[0], M, y + 7)
         row.values.forEach((v, i) => {
-          const color = ch.series[i]?.color ?? '#166534'
-          doc.setFillColor(...HEAD).rect(barX, y + i * 8 + 1.5, barW, 6, 'F')
-          if (v) doc.setFillColor(...hexRGB(color)).rect(barX, y + i * 8 + 1.5, (Math.abs(v) / max) * barW, 6, 'F')
-          font(7.5, 'normal', v < 0 ? NEG : INK).text(fmt(v), barX + barW + 8, y + i * 8 + 7)
+          const color = hexRGB(ch.series[i]?.color ?? '#166534')
+          doc.setFillColor(241, 245, 249).rect(barX, y + i * 9 + 1.5, barW, 6.5, 'F')
+          if (v) doc.setFillColor(...color).rect(barX, y + i * 9 + 1.5, (Math.abs(v) / max) * barW, 6.5, 'F')
+          font(8, 'bold', v ? darker(color, 0.75) : MUTED).text(fmt(v), barX + barW + 8, y + i * 9 + 7.5)
         })
         y += h
       }
-      y += 14
+      y += 12
       continue
     }
 
     const cols = s.columns
+    const tone = TONES[s.tone ?? 'neutral']
     const al = cols.map(alignOf)
-    const numericCol = cols.map((c) => isNumeric(c.kind ?? 'text') || c.kind === 'date' || c.kind === 'check')
-    const bar = s.pdfBar
-    const barMax = bar == null ? 1 : Math.max(1, ...(s.groups ? s.groups.flatMap((g) => g.rows) : s.rows).map((cells) => Math.abs(Number(cellParts(cells[bar], cols[bar]).v) || 0)))
-    const cell = (cells: unknown[], bold: boolean) => {
-      const out = cols.map((col, i) => {
+    const fixed = cols.some((c) => c.pdfWidth)
+    const width = s.pdfTableWidth === 'full' || fixed || s.kv || cols.length > 5 ? CW : Math.min(CW, s.pdfTableWidth ?? 150 + 80 * (cols.length - 1))
+    const cell = (cells: unknown[], bold: boolean) =>
+      cols.map((col, i) => {
         const c = cells[i] as never
         const { v, k } = cellParts(c, col)
         const neg = isNumeric(k) && typeof v === 'number' && v < 0
+        const kvLabel = s.kv && i % 2 === 0
         return {
           content: cellText(c, col, true),
           styles: {
-            halign: (col.align ?? (isNumeric(k) ? 'right' : al[i])) as 'left' | 'right' | 'center',
-            fontStyle: (bold ? 'bold' : 'normal') as 'bold' | 'normal',
-            textColor: neg ? NEG : INK,
+            halign: (s.kv ? 'left' : (col.align ?? (isNumeric(k) ? 'right' : al[i]))) as 'left' | 'right' | 'center',
+            fontStyle: (bold || kvLabel ? 'bold' : 'normal') as 'bold' | 'normal',
+            textColor: neg ? NEG : kvLabel ? MUTED : INK,
           },
         }
       })
-      if (bar != null) out.push({ content: '', styles: { halign: 'left', fontStyle: 'normal', textColor: INK } })
-      return out
-    }
-    const head = [[...cols.map((c, i) => ({ content: c.header, styles: { halign: (c.align ?? al[i]) as 'left' | 'right' | 'center' } })), ...(bar != null ? [{ content: 'Share', styles: { halign: 'left' as const } }] : [])]]
-    const span = cols.length + (bar != null ? 1 : 0)
-    // Group heading row: label on the left, subtotal on the right.
-    const groupRow = (g: Group) => {
-      const rightSpan = Math.min(4, span - 1)
-      return [
-        { content: g.label, colSpan: span - rightSpan, styles: { fontStyle: 'bold' as const, fillColor: [248, 250, 252] as RGB, textColor: INK }, _group: g.color },
-        { content: rs(g.right ?? ''), colSpan: rightSpan, styles: { fontStyle: 'bold' as const, halign: 'right' as const, fillColor: [248, 250, 252] as RGB, textColor: MUTED } },
-      ]
-    }
-    const body = s.groups
-      ? s.groups.flatMap((g) => [groupRow(g), ...g.rows.map((cells) => cell(cells, false))])
-      : s.rows.map((cells) => cell(cells, false))
-    if (!body.length) body.push([{ content: s.empty ?? 'No data.', colSpan: span, styles: { halign: 'left', fontStyle: 'normal', textColor: MUTED } }] as never)
+    // Group heading row: label, then its subtotal in the group colour right beside it (drawn in didDrawCell).
+    const groupRow = (g: Group) => [{ content: '', colSpan: cols.length, styles: { fillColor: [255, 255, 255] as RGB, minCellHeight: 17 }, _group: g }]
+    const body = s.groups ? s.groups.flatMap((g) => [groupRow(g), ...g.rows.map((cells) => cell(cells, false))]) : s.rows.map((cells) => cell(cells, false))
+    if (!body.length) body.push([{ content: s.empty ?? 'No data.', colSpan: cols.length, styles: { halign: 'left', fontStyle: 'normal', textColor: MUTED } }] as never)
     const columnStyles: Record<number, { cellWidth: 'wrap' | 'auto' | number }> = {}
-    cols.forEach((c, i) => { if (c.pdfWidth) columnStyles[i] = { cellWidth: c.pdfWidth }; else if (numericCol[i]) columnStyles[i] = { cellWidth: 'wrap' } })
-    if (bar != null) columnStyles[cols.length] = { cellWidth: 110 }
+    cols.forEach((c, i) => {
+      if (c.pdfWidth) columnStyles[i] = { cellWidth: c.pdfWidth }
+      else if (s.kv) columnStyles[i] = { cellWidth: i % 2 === 0 ? 78 : 'auto' }
+      else if (isNumeric(c.kind ?? 'text') || c.kind === 'date' || c.kind === 'check') columnStyles[i] = { cellWidth: 'wrap' }
+    })
+    // Row index → colour of the line under its first cell.
+    const marks = s.rowColors
+    let zebra = 0
+    const zebraRows = new Set<number>()
+    body.forEach((row, i) => {
+      const first = (row as { _group?: Group }[])[0]
+      if (first?._group) { zebra = 0; return }
+      if (zebra++ % 2 === 1) zebraRows.add(i)
+    })
 
     autoTable(doc, {
       startY: y,
       margin: { left: M, right: M, top: TOP, bottom: H - BOTTOM },
-      head,
+      tableWidth: width,
+      head: s.kv ? undefined : [cols.map((c, i) => ({ content: c.header, styles: { halign: (c.align ?? al[i]) as 'left' | 'right' | 'center' } }))],
       body: body as never,
       foot: s.totals?.map((cells) => cell(cells, true)) as never,
       showFoot: 'lastPage',
       showHead: 'everyPage',
       theme: 'plain',
-      tableWidth: 'auto',
-      styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 3.5, bottom: 3.5, left: 5, right: 5 }, textColor: INK, overflow: 'linebreak', valign: 'top', lineColor: RULE, lineWidth: { bottom: 0.4 } },
-      headStyles: { fillColor: HEAD, textColor: MUTED, fontStyle: 'bold', fontSize: 7.5, lineWidth: { bottom: 0.8 }, lineColor: [156, 163, 175] },
-      footStyles: { fillColor: [255, 255, 255], textColor: INK, fontStyle: 'bold', lineWidth: { top: 0.9, bottom: 0 }, lineColor: INK },
+      styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 3.2, bottom: 3.2, left: 5, right: 5 }, textColor: INK, overflow: 'linebreak', valign: 'top', lineColor: RULE, lineWidth: { bottom: 0.4 } },
+      headStyles: { fillColor: tone.fill, textColor: tone.text, fontStyle: 'bold', fontSize: 7.5, lineWidth: { bottom: 0.9 }, lineColor: tone.line },
+      footStyles: { fillColor: tone.fill, textColor: INK, fontStyle: 'bold', lineWidth: { top: 0.9, bottom: 0 }, lineColor: tone.line },
       columnStyles,
+      didParseCell: (d) => {
+        if (d.section === 'body' && zebraRows.has(d.row.index)) d.cell.styles.fillColor = ZEBRA
+        if (s.kv && d.section === 'body' && d.row.index % 2 === 1) d.cell.styles.fillColor = ZEBRA
+      },
       didDrawCell: (d) => {
-        // Coloured edge on group heading rows.
-        const raw = d.cell.raw as { _group?: string } | undefined
-        if (d.section === 'body' && raw && typeof raw === 'object' && raw._group) doc.setFillColor(...hexRGB(raw._group)).rect(d.cell.x, d.cell.y, 3, d.cell.height, 'F')
-        // Share bar in the extra column.
-        if (bar != null && d.section === 'body' && d.column.index === cols.length && Array.isArray(d.row.raw) && (d.row.raw as unknown[]).length === span) {
-          const src = s.groups ? null : s.rows[d.row.index]
-          const val = src ? Math.abs(Number(cellParts(src[bar], cols[bar]).v) || 0) : 0
-          if (val) {
-            const w = (d.cell.width - 10) * (val / barMax)
-            doc.setFillColor(...BRAND).rect(d.cell.x + 5, d.cell.y + d.cell.height / 2 - 3, Math.max(0.5, w), 6, 'F')
-          }
+        if (d.section !== 'body') return
+        const raw = d.cell.raw as { _group?: Group } | undefined
+        if (raw && typeof raw === 'object' && raw._group) {
+          const g = raw._group
+          const c = hexRGB(g.color)
+          doc.setFillColor(...(c.map((n) => Math.round(n * 0.14 + 255 * 0.86)) as RGB)).rect(d.cell.x, d.cell.y, d.cell.width, d.cell.height, 'F')
+          doc.setFillColor(...c).rect(d.cell.x, d.cell.y, 3, d.cell.height, 'F')
+          font(8.5, 'bold').text(g.label, d.cell.x + 9, d.cell.y + 11.5)
+          if (g.right) font(8.5, 'bold', darker(c)).text(rs(g.right), d.cell.x + 9 + doc.getTextWidth(g.label) + 14, d.cell.y + 11.5)
+          return
+        }
+        // Coloured underline under the first cell's text.
+        if (marks && d.column.index === 0 && marks[d.row.index]) {
+          const text = String((d.cell.text ?? []).join(' '))
+          font(8, 'normal')
+          const w = Math.min(doc.getTextWidth(text), d.cell.width - 10)
+          doc.setDrawColor(...hexRGB(marks[d.row.index])).setLineWidth(1.6).line(d.cell.x + 5, d.cell.y + d.cell.height - 2.5, d.cell.x + 5 + w, d.cell.y + d.cell.height - 2.5)
         }
       },
     })
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5
     if (s.note) {
       const lines = doc.splitTextToSize(rs(s.note), CW)
       room(lines.length * 9 + 4)
       font(7, 'normal', MUTED).text(lines, M, y + 6)
       y += lines.length * 9
     }
-    y += 18
+    y += 16
   }
 
   // Running header (pages 2+) and footer on every page.
@@ -202,12 +221,13 @@ export async function downloadPDF(r: Report) {
     doc.setPage(i)
     if (i > 1) {
       doc.setFillColor(...BRAND).rect(0, 0, W, 3, 'F')
-      font(7.5, 'bold', MUTED).text(doc.splitTextToSize(r.title, CW - 60)[0], M, 26)
-      doc.setDrawColor(...RULE).setLineWidth(0.5).line(M, 34, W - M, 34)
+      font(7.5, 'bold', MUTED).text(doc.splitTextToSize(r.title, CW - 120)[0], M, 26)
+      if (made) font(7.5, 'normal', MUTED).text(`Report date: ${made}`, W - M, 26, { align: 'right' })
+      doc.setDrawColor(...RULE).setLineWidth(0.5).line(M, 33, W - M, 33)
     }
-    doc.setDrawColor(...RULE).setLineWidth(0.5).line(M, H - 32, W - M, H - 32)
-    font(7, 'normal', MUTED).text('Crop Season Manager · cash basis report', M, H - 20)
-    doc.text(`Page ${i} of ${pages}`, W - M, H - 20, { align: 'right' })
+    doc.setDrawColor(...RULE).setLineWidth(0.5).line(M, H - 30, W - M, H - 30)
+    font(7, 'normal', MUTED).text('Crop Season Manager · cash basis report', M, H - 19)
+    doc.text(`Page ${i} of ${pages}`, W - M, H - 19, { align: 'right' })
   }
   doc.save(`${r.fileName}.pdf`)
 }
@@ -237,7 +257,7 @@ export async function downloadExcel(r: Report) {
   data.push([{ value: r.title, type: String, fontWeight: 'bold' }])
   data.push([{ value: r.subtitle, type: String, color: '#57534e' }])
   for (const s of r.sections) {
-    if (s.pdfSkip) continue // its numbers are in the table that follows
+    if (s.show?.excel === false) continue
     data.push([])
     data.push([{ value: s.heading, type: String, fontWeight: 'bold', color: '#166534' }])
     if (s.sub) data.push([{ value: s.sub, type: String, color: '#57534e' }])

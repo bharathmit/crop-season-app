@@ -42,9 +42,10 @@ export default function ReportView({ report, loading }: { report: Report | null;
   if (!report) return null
   // Pair consecutive charts (1+2, 3+4 …) into half-width cells.
   const half: boolean[] = []
-  report.sections.forEach((s, i) => {
+  const shown = report.sections.filter((s) => s.show?.screen !== false)
+  shown.forEach((s, i) => {
     if (half[i] !== undefined) return
-    const pair = !!s.chart && !!report.sections[i + 1]?.chart
+    const pair = !!s.chart && !!shown[i + 1]?.chart
     half[i] = pair
     if (pair) half[i + 1] = true
   })
@@ -64,7 +65,7 @@ export default function ReportView({ report, loading }: { report: Report | null;
       <ErrorText>{error}</ErrorText>
       {/* Two charts in a row sit side by side on desktop; anything else takes the full width. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {report.sections.map((s, i) => (
+        {shown.map((s, i) => (
           <div key={i} className={half[i] ? '' : 'lg:col-span-2'}>{s.chart ? <ChartView s={s} chart={s.chart} /> : <SectionView s={s} />}</div>
         ))}
       </div>

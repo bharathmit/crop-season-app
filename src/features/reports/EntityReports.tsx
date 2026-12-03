@@ -72,6 +72,7 @@ export default function EntityReports({ kind }: { kind: Kind }) {
     if (chosen.length > 1) {
       sections.push({
         heading: `All selected ${noun.toLowerCase()}`,
+        tone: 'info',
         columns: [{ header: kind === 'machinery' ? 'Machine' : 'Farm' }, { header: 'Entries', kind: 'number' }, { header: 'Expense', kind: 'money' }, { header: 'Income', kind: 'money' }, { header: 'Net', kind: 'money' }],
         rows: chosen.map((e) => { const r = of(e); const x = total(r, 'expense'), y = total(r, 'income'); return [e.name, r.length, x, y, y - x] }),
         totals: [['Total', all.length, total(all, 'expense'), total(all, 'income'), total(all, 'income') - total(all, 'expense')]],
