@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ErrorText } from '../../components/ui/form'
 import PeriodFilter from '../../components/PeriodFilter'
-import { formatDate, todayISO } from '../../lib/format'
+import { formatDate, formatINR, todayISO } from '../../lib/format'
 import { usePeriod } from '../../lib/period'
 import { supabase } from '../../lib/supabase'
 import { useRows } from '../../lib/useRows'
@@ -87,6 +87,17 @@ export default function EntityReports({ kind }: { kind: Kind }) {
         rows: rows.map((t) => [t.start_date, t.entry_type === 'income' ? 'Income' : 'Expense', t.item?.category?.name ?? '', t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, t.party, t.remarks]),
         totals: rows.length ? [['Expense', '', '', '', '', '', '', '', '', x, '', ''], ['Income', '', '', '', '', '', '', '', '', y, '', ''], ['Net', '', '', '', '', '', '', '', '', y - x, '', '']] : undefined,
         empty: 'No entries in this period.',
+        // PDF: compact columns so the list fits A4 portrait.
+        pdf: {
+          columns: [{ header: 'Date', kind: 'date', pdfWidth: 54 }, { header: 'Type', pdfWidth: 46 }, { header: 'Item / category', pdfWidth: 128 }, { header: 'Qty × rate', align: 'right', pdfWidth: 96 }, { header: 'Net', kind: 'money', pdfWidth: 64 }, { header: 'Supplier / remarks' }],
+          rows: rows.map((t) => [
+            t.start_date, t.entry_type === 'income' ? 'Income' : 'Expense',
+            `${t.item?.name ?? ''}${t.item?.category?.name ? `\n${t.item.category.name}` : ''}`,
+            t.quantity != null ? `${Number(t.quantity).toLocaleString('en-IN')} ${t.unit ?? ''}${t.rate != null ? ` × ${formatINR(t.rate)}` : ''}`.trim() : '',
+            t.net_amount, [t.party, t.remarks].filter(Boolean).join('\n'),
+          ]),
+          totals: rows.length ? [['Expense', '', '', '', x, ''], ['Income', '', '', '', y, ''], ['Net', '', '', '', y - x, '']] : undefined,
+        },
       })
     }
     report = {
@@ -94,7 +105,6 @@ export default function EntityReports({ kind }: { kind: Kind }) {
       subtitle: `${chosen.length} ${chosen.length === 1 ? noun.toLowerCase().slice(0, -1) : noun.toLowerCase()} · ${use === 'all' ? 'In use and not in use' : use === 'in' ? 'In use' : 'Not in use'} · ${range} · Made ${formatDate(today)}`,
       fileName: safeName(`${kind === 'machinery' ? 'Machinery' : 'Farm'} entries ${today}`),
       sections,
-      landscape: true,
     }
   }
 

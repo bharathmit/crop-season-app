@@ -122,6 +122,7 @@ export default function CropReports() {
     const d = (label: string, v: Cell): Cell[] => [label, v, '']
     return {
       heading: `${cropLabel(c)} · Crop details & profit / loss`,
+      pdf: { note: CASH_NOTE },
       columns: [{ header: 'Item' }, { header: 'Value', align: 'right' }, { header: 'Per acre', align: 'right' }],
       rows: [],
       groups: [
@@ -174,7 +175,6 @@ export default function CropReports() {
       title: 'Compare 2 crops · Profit / loss',
       subtitle: `A: ${formatAcres(a.area_acres)} · ${statusText(a)} · ${seasonText(a)} | B: ${formatAcres(b.area_acres)} · ${statusText(b)} · ${seasonText(b)} · ${made}`,
       fileName: safeName(`Compare ${a.crop_name} ${a.season} ${a.season_year} vs ${b.crop_name} ${b.season} ${b.season_year}`),
-      landscape: true,
       sections: [
         {
           heading: 'Crop details', columns: [{ header: 'Detail' }, { header: 'A' }, { header: 'B' }],
@@ -241,6 +241,7 @@ export default function CropReports() {
       sections.push(chartSection('Expense per acre by crop', { series: [{ name: 'Expense / acre', color: EXPENSE_HEX }], rows: ps.map(({ c, p }) => ({ label: cropLabel(c), values: [Number(p?.expense_per_acre ?? 0)] })) }))
     }
     for (const c of chosen) {
+      const first = sections.length
       const ac = Number(c.area_acres)
       const lab = cropLabel(c)
       const p = money.data.profits.find((x) => x.crop_id === c.id)
@@ -258,12 +259,12 @@ export default function CropReports() {
       // 1. Crop details + profit / loss
       sections.push(detailsAndPL(c, p))
       // 2. Each graph followed by its table
-      sections.push(chartSection(`${lab} · Expense by stage`, { ...exp, rows: bar(st, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Stage' }))
-      sections.push(splitTable(`${lab} · Expense by stage`, 'Stage', st, expTotal, ac, 'No expenses yet.'))
-      sections.push(chartSection(`${lab} · Expense by category`, { ...exp, rows: bar(expCats, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Category' }))
-      sections.push(splitTable(`${lab} · Expense by category`, 'Category', expCats, expTotal, ac, 'No expenses yet.'))
+      sections.push({ ...chartSection(`${lab} · Expense by stage`, { ...exp, rows: bar(st, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Stage' }), pdfSkip: true })
+      sections.push({ ...splitTable(`${lab} · Expense by stage`, 'Stage', st, expTotal, ac, 'No expenses yet.'), pdfBar: 1 })
+      sections.push({ ...chartSection(`${lab} · Expense by category`, { ...exp, rows: bar(expCats, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Category' }), pdfSkip: true })
+      sections.push({ ...splitTable(`${lab} · Expense by category`, 'Category', expCats, expTotal, ac, 'No expenses yet.'), pdfBar: 1 })
       // 3. Income by category (same table layout), then the month graph
-      sections.push(splitTable(`${lab} · Income by category`, 'Category', incCats, incTotal, ac, 'No income yet.'))
+      sections.push({ ...splitTable(`${lab} · Income by category`, 'Category', incCats, incTotal, ac, 'No income yet.'), pdfBar: 1 })
       sections.push(chartSection(`${lab} · Expense vs income by month`, { series: [{ name: 'Expense', color: EXPENSE_HEX }, { name: 'Income', color: INCOME_HEX }], rows: monthRows(lines) }, { empty: 'No entries yet.', labelHeader: 'Month' }))
 
       // 4. Expense entries grouped by stage (stage colour), date order inside
@@ -280,6 +281,16 @@ export default function CropReports() {
           return { label: `${label} (${g.rows.length})`, color: colorOf(label, i), right: [formatINR(v), pa(v), share(v, total)].filter(Boolean).join(' · '), rows: [...g.rows].sort(byDate).map(toRow) }
         })
       }
+      // PDF: compact entry rows (item over category, qty × rate, supplier over remarks) so the table fits A4 portrait.
+      const compactCols = (who: string) => [{ header: 'Date', kind: 'date' as const, pdfWidth: 54 }, { header: 'Item / category', pdfWidth: 128 }, { header: 'Qty × rate', align: 'right' as const, pdfWidth: 96 }, { header: 'Net', kind: 'money' as const, pdfWidth: 62 }, { header: 'Per acre', kind: 'money' as const, pdfWidth: 56 }, { header: who }]
+      const compactRow = (t: Entry): Cell[] => [
+        t.start_date,
+        `${t.item?.name ?? ''}${t.item?.category?.name ? `\n${t.item.category.name}` : ''}`,
+        t.quantity != null ? `${Number(t.quantity).toLocaleString('en-IN')} ${t.unit ?? ''}${t.rate != null ? ` × ${formatINR(t.rate)}` : ''}`.trim() : '',
+        t.net_amount,
+        perAc(t.net_amount, ac),
+        [t.party, t.remarks].filter(Boolean).join('\n'),
+      ]
       const stageColour = (name: string) => PALETTE_HEX[Math.max(0, st.findIndex((x) => x.name === name)) % PALETTE_HEX.length]
       const expLines = lines.filter((t) => t.entry_type === 'expense')
       const incLines = lines.filter((t) => t.entry_type === 'income')
@@ -293,6 +304,11 @@ export default function CropReports() {
         groups: groupBy(expLines, (t) => t.stage?.name ?? '—', (t) => t.stage?.sort_order ?? 999, stageColour, expSum, (t) => [t.start_date, t.item?.category?.name ?? '', t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, perAc(t.net_amount, ac), t.party, t.remarks]),
         totals: expLines.length ? [['Total expense', '', '', '', '', '', '', '', expSum, perAc(expSum, ac), '', '']] : undefined,
         empty: 'No expense entries yet.',
+        pdf: {
+          columns: compactCols('Supplier / remarks'),
+          groups: groupBy(expLines, (t) => t.stage?.name ?? '—', (t) => t.stage?.sort_order ?? 999, stageColour, expSum, compactRow),
+          totals: expLines.length ? [['Total', '', '', expSum, perAc(expSum, ac), '']] : undefined,
+        },
       })
       // 5. Income entries grouped by category
       const catOrder = (t: Entry) => incCats.findIndex((x) => x.name === (t.item?.category?.name ?? '—'))
@@ -304,6 +320,11 @@ export default function CropReports() {
         groups: groupBy(incLines, (t) => t.item?.category?.name ?? '—', catOrder, (_, i) => ['#22c55e', '#14b8a6', '#0ea5e9', '#84cc16', '#10b981'][i % 5], incSum, (t) => [t.start_date, t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, perAc(t.net_amount, ac), t.party, t.remarks]),
         totals: incLines.length ? [['Total income', '', '', '', '', '', '', incSum, perAc(incSum, ac), '', '']] : undefined,
         empty: 'No income entries yet.',
+        pdf: {
+          columns: compactCols('Buyer / remarks'),
+          groups: groupBy(incLines, (t) => t.item?.category?.name ?? '—', catOrder, (_, i) => ['#22c55e', '#14b8a6', '#0ea5e9', '#84cc16', '#10b981'][i % 5], incSum, compactRow),
+          totals: incLines.length ? [['Total', '', '', incSum, perAc(incSum, ac), '']] : undefined,
+        },
       })
       // 6. Final totals
       sections.push({
@@ -312,13 +333,28 @@ export default function CropReports() {
         rows: [['Total expense', expSum, perAc(expSum, ac)], ['Total income', incSum, perAc(incSum, ac)]],
         totals: [['Net profit / loss', incSum - expSum, perAc(incSum - expSum, ac)]],
       })
+      // Headings without the crop name; the crop goes in `part` (screen prefix, PDF banner).
+      for (const x of sections.slice(first)) {
+        x.heading = x.heading.replace(`${lab} · `, '')
+        x.part = lab
+      }
     }
     report = {
       title: chosen.length === 1 ? `${cropLabel(chosen[0])} · Profit / loss` : 'Crops profit / loss',
       subtitle: subtitleFor(chosen),
+      kpis: (() => {
+        const sum = (k: 'revenue' | 'expense' | 'profit') => chosen.reduce((x, c) => x + Number(money.data!.profits.find((p) => p.crop_id === c.id)?.[k] ?? 0), 0)
+        const acres = chosen.reduce((x, c) => x + Number(c.area_acres), 0)
+        const pa = (v: number) => `${formatINR(perAc(v, acres))} / acre`
+        return [
+          { label: 'Total expense', value: sum('expense'), sub: pa(sum('expense')) },
+          { label: 'Total income', value: sum('revenue'), sub: pa(sum('revenue')) },
+          { label: 'Net profit / loss', value: sum('profit'), sub: pa(sum('profit')) },
+          { label: 'Area', value: acres, kind: 'number' as const, sub: `acres · ${chosen.length} ${chosen.length === 1 ? 'crop' : 'crops'}` },
+        ]
+      })(),
       fileName: safeName(`Profit loss ${chosen.length === 1 ? `${chosen[0].crop_name} ${chosen[0].season} ${chosen[0].season_year} ` : 'all crops '}${today}`),
       sections,
-      landscape: true,
     }
   }
 

@@ -2,7 +2,7 @@ import { formatDate, formatINR } from '../../lib/format'
 
 // One report model drives the screen view, the PDF and the Excel file.
 export type Kind = 'text' | 'money' | 'number' | 'pct' | 'date' | 'check'
-export type Col = { header: string; kind?: Kind; align?: 'left' | 'right' }
+export type Col = { header: string; kind?: Kind; align?: 'left' | 'right'; pdfWidth?: number }
 // A cell is a plain value (formatted by its column kind) or a value with its own kind.
 export type Cell = string | number | boolean | null | undefined | { v: number | string | null | undefined; k: Kind }
 // Horizontal bar chart: one or two series per row. `palette`: one colour per row (single series).
@@ -11,8 +11,17 @@ export type Chart = { series: { name: string; color: string }[]; rows: ChartRow[
 // Grouped table rows: a coloured heading row (label left, `right` text e.g. subtotal) then its rows.
 export type Group = { label: string; color: string; right?: string; rows: Cell[][] }
 // A section is a table, or a chart (its columns / rows then hold the same numbers for Excel).
-export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number; chart?: Chart; groups?: Group[] }
-export type Report = { title: string; subtitle: string; fileName: string; sections: Section[]; landscape?: boolean }
+export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number; chart?: Chart; groups?: Group[]
+  // Crop (or other subject) the section belongs to: shown before the heading on screen, as a banner in the PDF when it changes.
+  part?: string
+  // PDF only: a compact layout of the same data, skip this section (its numbers are in the next table), or draw share bars from column `pdfBar`.
+  pdf?: Partial<Pick<Section, 'columns' | 'rows' | 'groups' | 'totals' | 'sub' | 'note'>>
+  pdfSkip?: boolean
+  pdfBar?: number
+}
+// Headline figures shown as tiles at the top of the PDF.
+export type Kpi = { label: string; value: number | null; kind?: Kind; sub?: string }
+export type Report = { title: string; subtitle: string; fileName: string; sections: Section[]; landscape?: boolean; kpis?: Kpi[] }
 
 export function cellParts(c: Cell, col: Col): { v: Cell; k: Kind } {
   if (c != null && typeof c === 'object') return { v: c.v, k: c.k }
@@ -25,6 +34,7 @@ const grouped = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits
 export function cellText(c: Cell, col: Col, pdf = false): string {
   const { v, k } = cellParts(c, col)
   if (k === 'check') return v ? (pdf ? '[x]' : '☑') : pdf ? '[ ]' : '☐'
+  if (pdf && typeof v === 'string' && k === 'text') return v.replace(/₹/g, 'Rs ')
   if (v === '') return ''
   if (v == null) return k === 'text' ? '' : '—'
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'

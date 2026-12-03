@@ -145,7 +145,7 @@ function SectionView({ s }: { s: Section }) {
 
   return (
     <section className="rounded-2xl border border-stone-200 bg-white p-4">
-      <h4 className="text-sm font-bold text-green-900">{s.heading}</h4>
+      <h4 className="text-sm font-bold text-green-900">{s.part ? `${s.part} · ` : ''}{s.heading}</h4>
       {s.sub && <p className="text-xs text-stone-500">{s.sub}</p>}
       <div className="mt-2">
         {!count ? (
@@ -179,7 +179,7 @@ function ChartView({ s, chart }: { s: Section; chart: Chart }) {
   const two = chart.series.length > 1
   return (
     <section className="h-full rounded-2xl border border-stone-200 bg-white p-4">
-      <h4 className="text-sm font-bold text-green-900">{s.heading}</h4>
+      <h4 className="text-sm font-bold text-green-900">{s.part ? `${s.part} · ` : ''}{s.heading}</h4>
       {s.sub && <p className="text-xs text-stone-500">{s.sub}</p>}
       {two && (
         <p className="mt-1 flex flex-wrap gap-3 text-xs text-stone-600">
