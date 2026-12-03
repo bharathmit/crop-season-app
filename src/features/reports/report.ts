@@ -2,13 +2,16 @@ import { formatDate, formatINR } from '../../lib/format'
 
 // One report model drives the screen view, the PDF and the Excel file.
 export type Kind = 'text' | 'money' | 'number' | 'pct' | 'date' | 'check'
-export type Col = { header: string; kind?: Kind }
+export type Col = { header: string; kind?: Kind; align?: 'left' | 'right' }
 // A cell is a plain value (formatted by its column kind) or a value with its own kind.
 export type Cell = string | number | boolean | null | undefined | { v: number | string | null | undefined; k: Kind }
 // Horizontal bar chart: one or two series per row. `palette`: one colour per row (single series).
-export type Chart = { series: { name: string; color: string }[]; rows: { label: string; values: number[]; extra?: string }[]; palette?: boolean; money?: boolean }
+export type ChartRow = { label: string; values: number[]; extra?: string }
+export type Chart = { series: { name: string; color: string }[]; rows: ChartRow[]; palette?: boolean; money?: boolean; total?: ChartRow }
+// Grouped table rows: a coloured heading row (label left, `right` text e.g. subtotal) then its rows.
+export type Group = { label: string; color: string; right?: string; rows: Cell[][] }
 // A section is a table, or a chart (its columns / rows then hold the same numbers for Excel).
-export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number; chart?: Chart }
+export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number; chart?: Chart; groups?: Group[] }
 export type Report = { title: string; subtitle: string; fileName: string; sections: Section[]; landscape?: boolean }
 
 export function cellParts(c: Cell, col: Col): { v: Cell; k: Kind } {
@@ -67,6 +70,7 @@ export function chartSection(heading: string, chart: Chart, extra?: { sub?: stri
   return {
     heading, sub: extra?.sub, note: extra?.note, empty: extra?.empty ?? 'No data.', chart, columns,
     rows: chart.rows.map((r) => [r.label, ...r.values, ...(extra?.extraHeader ? [r.extra ?? ''] : [])]),
+    totals: chart.total ? [[chart.total.label, ...chart.total.values, ...(extra?.extraHeader ? [chart.total.extra ?? ''] : [])]] : undefined,
   }
 }
 
@@ -94,3 +98,12 @@ export function monthRows(lines: { start_date: string; entry_type: string; net_a
   }
   return out
 }
+
+// Column alignment: explicit, else numbers right, ticks centred, text left.
+export const alignOf = (c: Col): 'left' | 'right' | 'center' => c.align ?? (isNumeric(c.kind ?? 'text') ? 'right' : c.kind === 'check' ? 'center' : 'left')
+
+// Light tint of a #rrggbb colour (mix with white), for group heading rows.
+export function tint(hex: string, amount = 0.85): [number, number, number] {
+  return [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - amount) + 255 * amount)) as [number, number, number]
+}
+export const tintHex = (hex: string, amount = 0.85) => `#${tint(hex, amount).map((n) => n.toString(16).padStart(2, '0')).join('')}`

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, FileSpreadsheet, FileText } from 'lucide-react'
 import { Button, ErrorText } from '../../components/ui/form'
-import { cellNumber, cellParts, cellText, isNumeric, PALETTE_HEX, type Cell, type Chart, type Col, type Report, type Section } from './report'
+import { alignOf, cellNumber, cellParts, cellText, isNumeric, PALETTE_HEX, tintHex, type Cell, type Chart, type Col, type Group, type Report, type Section } from './report'
 import { formatINR } from '../../lib/format'
 import { downloadExcel, downloadPDF } from './exporters'
 
@@ -40,6 +40,14 @@ export default function ReportView({ report, loading }: { report: Report | null;
 
   if (loading && !report) return <p className="text-sm text-stone-500">Loading…</p>
   if (!report) return null
+  // Pair consecutive charts (1+2, 3+4 …) into half-width cells.
+  const half: boolean[] = []
+  report.sections.forEach((s, i) => {
+    if (half[i] !== undefined) return
+    const pair = !!s.chart && !!report.sections[i + 1]?.chart
+    half[i] = pair
+    if (pair) half[i + 1] = true
+  })
 
   return (
     <div className="space-y-4">
@@ -54,10 +62,10 @@ export default function ReportView({ report, loading }: { report: Report | null;
         </div>
       </div>
       <ErrorText>{error}</ErrorText>
-      {/* Charts sit two per row on desktop; tables take the full width. */}
+      {/* Two charts in a row sit side by side on desktop; anything else takes the full width. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {report.sections.map((s, i) => (
-          <div key={i} className={s.chart ? '' : 'lg:col-span-2'}>{s.chart ? <ChartView s={s} chart={s.chart} /> : <SectionView s={s} />}</div>
+          <div key={i} className={half[i] ? '' : 'lg:col-span-2'}>{s.chart ? <ChartView s={s} chart={s.chart} /> : <SectionView s={s} />}</div>
         ))}
       </div>
     </div>
@@ -72,19 +80,39 @@ function SectionView({ s }: { s: Section }) {
   const title = s.titleCol ?? 0
   const showTable = veryWide ? 'hidden lg:table' : wide ? 'hidden md:table' : ''
   const showCards = veryWide ? 'lg:hidden' : 'md:hidden'
-  const head = (c: Col) => `py-2 px-2 font-medium ${isNumeric(c.kind ?? 'text') ? 'text-right' : c.kind === 'check' ? 'text-center' : ''}`
+  const al = (c: Col, cell?: Cell) => {
+    const a = c.align ?? (cell !== undefined && isNumeric(cellParts(cell, c).k) ? 'right' : alignOf(c))
+    return a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left'
+  }
   const td = (cell: Cell, c: Col) => {
     const k = cellParts(cell, c).k
-    return `py-2 px-2 ${isNumeric(k) || k === 'date' ? 'whitespace-nowrap' : ''} ${isNumeric(k) ? 'text-right' : k === 'check' ? 'text-center' : ''} ${tone(cell, c)}`
+    return `py-2 px-2 ${isNumeric(k) || k === 'date' ? 'whitespace-nowrap' : ''} ${al(c, cell)} ${tone(cell, c)}`
   }
+  // Groups (coloured heading rows) or plain rows.
+  const groups: { g?: Group; rows: Cell[][] }[] = s.groups ? s.groups.map((g) => ({ g, rows: g.rows })) : [{ rows: s.rows }]
+  const count = groups.reduce((n, x) => n + x.rows.length, 0)
+  const groupHead = (g: Group) => (
+    <div className="flex items-baseline justify-between gap-2 rounded-lg px-2 py-1.5 text-sm font-bold" style={{ background: tintHex(g.color), color: '#1c1917', borderLeft: `4px solid ${g.color}` }}>
+      <span className="min-w-0 truncate">{g.label}</span>
+      {g.right && <span className="shrink-0 text-right text-xs font-semibold">{g.right}</span>}
+    </div>
+  )
+  const row = (r: Cell[], ri: number, g?: Group) => (
+    <tr key={ri}>
+      {s.columns.map((c, i) => (
+        <td key={i} className={`${td(r[i], c)} ${i === 0 ? 'font-medium' : ''}`} style={i === 0 && g ? { borderLeft: `4px solid ${g.color}` } : undefined}>{show(r[i], c)}</td>
+      ))}
+    </tr>
+  )
   const table = (
     <table className={`w-full text-sm ${showTable}`}>
-      <thead className="text-left text-xs text-stone-500"><tr>{s.columns.map((c, i) => <th key={i} className={head(c)}>{c.header}</th>)}</tr></thead>
-      <tbody className="divide-y divide-stone-100">
-        {s.rows.map((r, ri) => (
-          <tr key={ri}>{s.columns.map((c, i) => <td key={i} className={`${td(r[i], c)} ${i === 0 ? 'font-medium' : ''}`}>{show(r[i], c)}</td>)}</tr>
-        ))}
-      </tbody>
+      <thead className="text-xs text-stone-500"><tr>{s.columns.map((c, i) => <th key={i} className={`px-2 py-2 font-medium ${al(c)}`}>{c.header}</th>)}</tr></thead>
+      {groups.map((x, gi) => (
+        <tbody key={gi} className="divide-y divide-stone-100">
+          {x.g && <tr><td colSpan={s.columns.length} className="pt-3 pb-1">{groupHead(x.g)}</td></tr>}
+          {x.rows.map((r, ri) => row(r, ri, x.g))}
+        </tbody>
+      ))}
       {s.totals && (
         <tfoot className="border-t-2 border-stone-200 font-semibold">
           {s.totals.map((r, ri) => <tr key={ri}>{s.columns.map((c, i) => <td key={i} className={td(r[i], c)}>{cellText(r[i], c)}</td>)}</tr>)}
@@ -92,43 +120,50 @@ function SectionView({ s }: { s: Section }) {
       )}
     </table>
   )
+  const card = (r: Cell[], key: string | number, bold: boolean, g?: Group) => (
+    <li key={key} className={`py-3 text-sm ${bold ? 'font-semibold' : ''}`} style={g ? { borderLeft: `4px solid ${g.color}`, paddingLeft: 8 } : undefined}>
+      <p className="flex items-start gap-2 font-medium">
+        {s.columns.map((c, i) => (c.kind === 'check' ? <span key={i} className="shrink-0">{show(r[i], c)}</span> : null))}
+        <span className="min-w-0">{cellText(r[title], s.columns[title])}</span>
+      </p>
+      <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        {s.columns.map((c, i) => {
+          if (i === title || c.kind === 'check') return null
+          const cell = r[i]
+          const text = cellText(cell, c)
+          if (!text || text === '—') return null
+          return (
+            <div key={i} className="min-w-0">
+              <dt className="text-stone-500">{c.header}</dt>
+              <dd className={`break-words font-medium text-stone-900 ${tone(cell, c)}`}>{text}</dd>
+            </div>
+          )
+        })}
+      </dl>
+    </li>
+  )
 
   return (
     <section className="rounded-2xl border border-stone-200 bg-white p-4">
       <h4 className="text-sm font-bold text-green-900">{s.heading}</h4>
       {s.sub && <p className="text-xs text-stone-500">{s.sub}</p>}
       <div className="mt-2">
-        {!s.rows.length ? (
+        {!count ? (
           <p className="text-sm text-stone-500">{s.empty ?? 'No data.'}</p>
         ) : (
           <>
             <div className="overflow-x-auto">{table}</div>
-            {/* Phone: wide tables become cards (first column as the title). */}
+            {/* Phone: wide tables become cards (title column first). */}
             {wide && (
-              <ul className={`divide-y divide-stone-100 ${showCards}`}>
-                {[...s.rows, ...(s.totals ?? [])].map((r, ri) => (
-                  <li key={ri} className={`py-3 text-sm ${ri >= s.rows.length ? 'font-semibold' : ''}`}>
-                    <p className="flex items-start gap-2 font-medium">
-                      {s.columns.map((c, i) => (c.kind === 'check' ? <span key={i} className="shrink-0">{show(r[i], c)}</span> : null))}
-                      <span className="min-w-0">{cellText(r[title], s.columns[title])}</span>
-                    </p>
-                    <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                      {s.columns.map((c, i) => {
-                        if (i === title || c.kind === 'check') return null
-                        const cell = r[i]
-                        const text = cellText(cell, c)
-                        if (!text || text === '—') return null
-                        return (
-                          <div key={i} className="min-w-0">
-                            <dt className="text-stone-500">{c.header}</dt>
-                            <dd className={`break-words font-medium text-stone-900 ${tone(cell, c)}`}>{text}</dd>
-                          </div>
-                        )
-                      })}
-                    </dl>
-                  </li>
+              <div className={showCards}>
+                {groups.map((x, gi) => (
+                  <div key={gi} className={x.g ? 'mt-3' : ''}>
+                    {x.g && groupHead(x.g)}
+                    <ul className="divide-y divide-stone-100">{x.rows.map((r, ri) => card(r, ri, false, x.g))}</ul>
+                  </div>
                 ))}
-              </ul>
+                {s.totals && <ul className="mt-2 divide-y divide-stone-100 border-t-2 border-stone-200">{s.totals.map((r, ri) => card(r, `t${ri}`, true))}</ul>}
+              </div>
             )}
           </>
         )}
@@ -172,6 +207,15 @@ function ChartView({ s, chart }: { s: Section; chart: Chart }) {
             </li>
           ))}
         </ul>
+      )}
+      {chart.total && chart.rows.length > 0 && (
+        <div className="mt-3 flex items-baseline justify-between gap-2 border-t-2 border-stone-200 pt-2 text-sm font-bold">
+          <span>{chart.total.label}</span>
+          <span className="shrink-0 text-right">
+            {chart.total.values.map((v, i) => <span key={i} className="ml-2">{fmt(v)}</span>)}
+            {chart.total.extra && <span className="ml-1 text-xs font-medium text-stone-500">{chart.total.extra}</span>}
+          </span>
+        </div>
       )}
       {s.note && <p className="mt-2 text-xs text-stone-500">{s.note}</p>}
     </section>

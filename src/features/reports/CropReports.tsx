@@ -7,7 +7,8 @@ import { useFarms } from '../farms/data'
 import { useCrops, type CropWithStage } from '../crops/data'
 import { DateRangeFields, Segmented } from './filters'
 import ReportView from './ReportView'
-import { chartSection, EXPENSE_HEX, INCOME_HEX, monthLabel, monthRows, safeName, type Cell, type Report, type Section } from './report'
+import { chartSection, EXPENSE_HEX, INCOME_HEX, monthLabel, monthRows, PALETTE_HEX, safeName, type Cell, type Group, type Report, type Section } from './report'
+import { formatINR } from '../../lib/format'
 
 type Status = 'all' | 'active' | 'closed'
 type Name = 'pl' | 'compare' | 'checklist'
@@ -39,9 +40,8 @@ function cropInRange(c: CropWithStage, from: string, to: string) {
   return (!to || start <= to) && (!from || end >= from)
 }
 
-const sown = (c: CropWithStage) => (c.sowing_date ? `Sown ${monthLabel(c.sowing_date)}` : 'Not sown')
-// Crop name with season and sowing month, used in the dropdowns and every heading.
-const cropLabel = (c: CropWithStage) => `${c.crop_name}${c.variety ? ` (${c.variety})` : ''} · ${c.season} ${c.season_year} · ${sown(c)}`
+// Crop name with season and sowing month, e.g. "Paddy (White Ponni) · Samba Nov 2026" (season year when not sown yet).
+const cropLabel = (c: CropWithStage) => `${c.crop_name}${c.variety ? ` (${c.variety})` : ''} · ${c.season} ${c.sowing_date ? monthLabel(c.sowing_date) : c.season_year}`
 const statusText = (c: CropWithStage) => (c.status === 'closed' ? 'Closed' : c.status === 'active' ? 'Active' : capitalize(c.status))
 const seasonText = (c: CropWithStage) => `Sowing ${c.sowing_date ? formatDate(c.sowing_date) : '—'} to Harvest ${c.harvest_date ? formatDate(c.harvest_date) : 'not yet'}`
 
@@ -114,27 +114,30 @@ export default function CropReports() {
       ? `${formatAcres(cs[0].area_acres)} · ${statusText(cs[0])} · ${seasonText(cs[0])} · ${made}`
       : `${cs.length} crops · ${formatAcres(cs.reduce((s, c) => s + Number(c.area_acres), 0))} · ${status === 'all' ? 'Active and closed' : status === 'active' ? 'Active' : 'Closed'} · ${from || to ? `${from ? formatDate(from) : '…'} to ${to ? formatDate(to) : '…'}` : 'All dates'} · ${made}`
 
-  // Crop page details as a two-column table.
-  const details = (c: CropWithStage, p?: Profit): Section => {
+  // Crop page details + profit / loss in one table (two coloured groups), values right-aligned.
+  const detailsAndPL = (c: CropWithStage, p?: Profit): Section => {
     const age = daysSince(c.sowing_date)
-    const end = c.harvest_date && c.sowing_date ? Math.round((Date.parse(c.harvest_date) - Date.parse(c.sowing_date)) / 86400000) : age
+    const days = c.harvest_date && c.sowing_date ? Math.round((Date.parse(c.harvest_date) - Date.parse(c.sowing_date)) / 86400000) : age
+    const ac = Number(c.area_acres)
+    const d = (label: string, v: Cell): Cell[] => [label, v, '']
     return {
-      heading: `${cropLabel(c)} · Crop details`,
-      columns: [{ header: 'Detail' }, { header: 'Value' }],
-      rows: [
-        ['Farm', farmName(c.farm_id)],
-        ['Crop', `${c.crop_name}${c.variety ? ` (${c.variety})` : ''}`],
-        ['Season', `${c.season} ${c.season_year}`],
-        ['Area', formatAcres(c.area_acres)],
-        ['Status', statusText(c)],
-        ['Current stage', c.current_stage?.name ?? '—'],
-        ['Sowing date', c.sowing_date ? formatDate(c.sowing_date) : '—'],
-        ['Harvest date', c.harvest_date ? formatDate(c.harvest_date) : 'Not yet'],
-        ['Days', end == null ? '—' : `${end} days${c.harvest_date ? ' (sowing to harvest)' : ' since sowing'}`],
-        ['Gross yield', qtl(c.gross_yield_qtl)],
-        ['Moisture loss', pct(c.moisture_loss_pct)],
-        ['Net yield', qtl(c.net_yield_qtl ?? p?.net_yield_qtl)],
+      heading: `${cropLabel(c)} · Crop details & profit / loss`,
+      columns: [{ header: 'Item' }, { header: 'Value', align: 'right' }, { header: 'Per acre', align: 'right' }],
+      rows: [],
+      groups: [
+        {
+          label: 'Crop details', color: '#16a34a',
+          rows: [
+            d('Farm', farmName(c.farm_id)), d('Crop', `${c.crop_name}${c.variety ? ` (${c.variety})` : ''}`), d('Season', `${c.season} ${c.season_year}`),
+            d('Area', formatAcres(c.area_acres)), d('Status', statusText(c)), d('Current stage', c.current_stage?.name ?? '—'),
+            d('Sowing date', c.sowing_date ? formatDate(c.sowing_date) : '—'), d('Harvest date', c.harvest_date ? formatDate(c.harvest_date) : 'Not yet'),
+            d('Days', days == null ? '—' : `${days} days${c.harvest_date ? ' (sowing to harvest)' : ' since sowing'}`),
+            d('Gross yield', qtl(c.gross_yield_qtl)), d('Moisture loss', pct(c.moisture_loss_pct)),
+          ],
+        },
+        { label: 'Profit / loss', color: '#0ea5e9', rows: plRows(p, ac) },
       ],
+      note: CASH_NOTE,
     }
   }
 
@@ -241,38 +244,73 @@ export default function CropReports() {
       const ac = Number(c.area_acres)
       const lab = cropLabel(c)
       const p = money.data.profits.find((x) => x.crop_id === c.id)
-      const st = money.data.stages.filter((s) => s.crop_id === c.id).map((s) => ({ name: s.stage_name, v: Number(s.expense_net) }))
+      const st = money.data.stages.filter((s) => s.crop_id === c.id).map((s) => ({ name: s.stage_name, v: Number(s.expense_net), order: s.sort_order }))
       const expCats = money.data.cats.filter((s) => s.crop_id === c.id && s.entry_type === 'expense').map((s) => ({ name: s.category_name, v: Number(s.net_total) })).sort((x, y) => y.v - x.v)
       const incCats = money.data.cats.filter((s) => s.crop_id === c.id && s.entry_type === 'income').map((s) => ({ name: s.category_name, v: Number(s.net_total) })).sort((x, y) => y.v - x.v)
       const lines = money.data.entries.filter((t) => t.crop_id === c.id)
       const expTotal = st.reduce((x, r) => x + r.v, 0)
       const incTotal = incCats.reduce((x, r) => x + r.v, 0)
-      const bar = (rows: { name: string; v: number }[], total: number) => rows.filter((r) => r.v).map((r) => ({ label: r.name, values: [r.v], extra: `${perAc(r.v, ac) == null ? '' : `₹${Number(perAc(r.v, ac)).toLocaleString('en-IN')}/ac · `}${share(r.v, total)}` }))
-      const one = (color: string) => ({ series: [{ name: 'Amount', color }], palette: color === EXPENSE_HEX })
+      const pa = (v: number) => (perAc(v, ac) == null ? '' : `${formatINR(perAc(v, ac))}/ac`)
+      const bar = (rows: { name: string; v: number }[], total: number) => rows.filter((r) => r.v).map((r) => ({ label: r.name, values: [r.v], extra: [pa(r.v), share(r.v, total)].filter(Boolean).join(' · ') }))
+      const total = (v: number) => ({ label: 'Total', values: [v], extra: pa(v) })
+      const exp = { series: [{ name: 'Amount', color: EXPENSE_HEX }], palette: true }
 
-      sections.push(details(c, p))
-      sections.push({ heading: `${lab} · Profit / loss`, columns: [{ header: 'Metric' }, { header: 'Total' }, { header: 'Per acre' }], rows: plRows(p, ac), note: CASH_NOTE })
-      // Graphs first …
-      sections.push(chartSection(`${lab} · Expense by stage`, { ...one(EXPENSE_HEX), rows: bar(st, expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Stage' }))
-      sections.push(chartSection(`${lab} · Expense by category`, { ...one(EXPENSE_HEX), rows: bar(expCats, expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Category' }))
-      sections.push(chartSection(`${lab} · Expense vs income by month`, { series: [{ name: 'Expense', color: EXPENSE_HEX }, { name: 'Income', color: INCOME_HEX }], rows: monthRows(lines) }, { empty: 'No entries yet.', labelHeader: 'Month' }))
-      if (incCats.length) sections.push(chartSection(`${lab} · Income by category`, { ...one(INCOME_HEX), rows: bar(incCats, incTotal) }, { extraHeader: 'Per acre · %', labelHeader: 'Category' }))
-      // … then the tables …
+      // 1. Crop details + profit / loss
+      sections.push(detailsAndPL(c, p))
+      // 2. Each graph followed by its table
+      sections.push(chartSection(`${lab} · Expense by stage`, { ...exp, rows: bar(st, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Stage' }))
       sections.push(splitTable(`${lab} · Expense by stage`, 'Stage', st, expTotal, ac, 'No expenses yet.'))
+      sections.push(chartSection(`${lab} · Expense by category`, { ...exp, rows: bar(expCats, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Category' }))
       sections.push(splitTable(`${lab} · Expense by category`, 'Category', expCats, expTotal, ac, 'No expenses yet.'))
-      if (incCats.length) sections.push(splitTable(`${lab} · Income by category`, 'Category', incCats, incTotal, ac, 'No income yet.'))
-      // … and the list of entries last.
-      const sumT = (t: Entry['entry_type']) => lines.filter((l) => l.entry_type === t).reduce((s, l) => s + Number(l.net_amount), 0)
-      const blank = (label: string, v: number): Cell[] => [label, '', '', '', '', '', '', '', '', '', v, perAc(v, ac), '', '']
+      // 3. Income by category (same table layout), then the month graph
+      sections.push(splitTable(`${lab} · Income by category`, 'Category', incCats, incTotal, ac, 'No income yet.'))
+      sections.push(chartSection(`${lab} · Expense vs income by month`, { series: [{ name: 'Expense', color: EXPENSE_HEX }, { name: 'Income', color: INCOME_HEX }], rows: monthRows(lines) }, { empty: 'No entries yet.', labelHeader: 'Month' }))
+
+      // 4. Expense entries grouped by stage (stage colour), date order inside
+      const byDate = (x: Entry, y: Entry) => x.start_date.localeCompare(y.start_date)
+      const groupBy = (rows: Entry[], key: (t: Entry) => string, order: (t: Entry) => number, colorOf: (name: string, i: number) => string, total: number, toRow: (t: Entry) => Cell[]): Group[] => {
+        const map = new Map<string, { rows: Entry[]; order: number }>()
+        for (const t of rows) {
+          const g = map.get(key(t)) ?? { rows: [], order: order(t) }
+          g.rows.push(t)
+          map.set(key(t), g)
+        }
+        return [...map.entries()].sort((a, b) => a[1].order - b[1].order).map(([label, g], i) => {
+          const v = g.rows.reduce((x, t) => x + Number(t.net_amount), 0)
+          return { label: `${label} (${g.rows.length})`, color: colorOf(label, i), right: [formatINR(v), pa(v), share(v, total)].filter(Boolean).join(' · '), rows: [...g.rows].sort(byDate).map(toRow) }
+        })
+      }
+      const stageColour = (name: string) => PALETTE_HEX[Math.max(0, st.findIndex((x) => x.name === name)) % PALETTE_HEX.length]
+      const expLines = lines.filter((t) => t.entry_type === 'expense')
+      const incLines = lines.filter((t) => t.entry_type === 'income')
+      const expSum = expLines.reduce((x, t) => x + Number(t.net_amount), 0)
+      const incSum = incLines.reduce((x, t) => x + Number(t.net_amount), 0)
       sections.push({
-        heading: `${lab} · Entries`,
-        sub: `${lines.length} ${lines.length === 1 ? 'entry' : 'entries'} · stage order, oldest first`,
-        columns: [{ header: 'Date', kind: 'date' }, { header: 'Stage' }, { header: 'Type' }, { header: 'Category' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Subsidy', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Supplier / buyer' }, { header: 'Remarks' }],
-        rows: [...lines]
-          .sort((x, y) => (x.stage?.sort_order ?? 999) - (y.stage?.sort_order ?? 999) || x.start_date.localeCompare(y.start_date))
-          .map((t) => [t.start_date, t.stage?.name ?? '—', t.entry_type === 'income' ? 'Income' : 'Expense', t.item?.category?.name ?? '', t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, perAc(t.net_amount, ac), t.party, t.remarks]),
-        totals: lines.length ? [blank('Expense', sumT('expense')), blank('Income', sumT('income')), blank('Net', sumT('income') - sumT('expense'))] : undefined,
-        empty: 'No entries yet.',
+        heading: `${lab} · Expense entries by stage`,
+        sub: `${expLines.length} ${expLines.length === 1 ? 'entry' : 'entries'} · stage order, then date`,
+        columns: [{ header: 'Date', kind: 'date' }, { header: 'Category' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Subsidy', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Supplier' }, { header: 'Remarks' }],
+        rows: [],
+        groups: groupBy(expLines, (t) => t.stage?.name ?? '—', (t) => t.stage?.sort_order ?? 999, stageColour, expSum, (t) => [t.start_date, t.item?.category?.name ?? '', t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, perAc(t.net_amount, ac), t.party, t.remarks]),
+        totals: expLines.length ? [['Total expense', '', '', '', '', '', '', '', expSum, perAc(expSum, ac), '', '']] : undefined,
+        empty: 'No expense entries yet.',
+      })
+      // 5. Income entries grouped by category
+      const catOrder = (t: Entry) => incCats.findIndex((x) => x.name === (t.item?.category?.name ?? '—'))
+      sections.push({
+        heading: `${lab} · Income entries by category`,
+        sub: `${incLines.length} ${incLines.length === 1 ? 'entry' : 'entries'} · date order`,
+        columns: [{ header: 'Date', kind: 'date' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Govt bonus', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Buyer' }, { header: 'Remarks' }],
+        rows: [],
+        groups: groupBy(incLines, (t) => t.item?.category?.name ?? '—', catOrder, (_, i) => ['#22c55e', '#14b8a6', '#0ea5e9', '#84cc16', '#10b981'][i % 5], incSum, (t) => [t.start_date, t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, perAc(t.net_amount, ac), t.party, t.remarks]),
+        totals: incLines.length ? [['Total income', '', '', '', '', '', '', incSum, perAc(incSum, ac), '', '']] : undefined,
+        empty: 'No income entries yet.',
+      })
+      // 6. Final totals
+      sections.push({
+        heading: `${lab} · Total`,
+        columns: [{ header: '' }, { header: 'Amount', kind: 'money' }, { header: 'Per acre', kind: 'money' }],
+        rows: [['Total expense', expSum, perAc(expSum, ac)], ['Total income', incSum, perAc(incSum, ac)]],
+        totals: [['Net profit / loss', incSum - expSum, perAc(incSum - expSum, ac)]],
       })
     }
     report = {

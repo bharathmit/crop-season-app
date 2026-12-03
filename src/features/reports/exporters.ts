@@ -1,4 +1,4 @@
-import { cellParts, cellText, isNumeric, isValueOf, PALETTE_HEX, type Report } from './report'
+import { alignOf, cellParts, cellText, isNumeric, isValueOf, PALETTE_HEX, tint, tintHex, type Report } from './report'
 
 // PDF and Excel downloads. Libraries load only when a download is asked for.
 
@@ -66,6 +66,13 @@ export async function downloadPDF(r: Report) {
         doc.setTextColor(0)
         y += h
       })
+      if (ch.total && ch.rows.length) {
+        doc.setDrawColor(200).setLineWidth(1).line(margin, y + 1, pageW - margin, y + 1)
+        doc.setFont('helvetica', 'bold').setFontSize(9).text(ch.total.label, margin, y + 12)
+        doc.text(`${ch.total.values.map(money).join('   ')}${ch.total.extra ? `  ${ch.total.extra.replace(/₹/g, 'Rs ')}` : ''}`, barX + barW + 6, y + 12)
+        doc.setFont('helvetica', 'normal')
+        y += 16
+      }
       if (s.note) {
         doc.setFontSize(8).setTextColor(90).text(doc.splitTextToSize(s.note, pageW - margin * 2), margin, y + 6)
         doc.setTextColor(0)
@@ -74,18 +81,23 @@ export async function downloadPDF(r: Report) {
       y += 18
       continue
     }
-    const align = s.columns.map((c) => (isNumeric(c.kind ?? 'text') ? 'right' : c.kind === 'check' ? 'center' : 'left'))
+    const align = s.columns.map(alignOf)
     const row = (cells: unknown[], bold = false) =>
       s.columns.map((col, i) => {
         const cell = cells[i] as never
         const k = cellParts(cell, col).k
-        return { content: cellText(cell, col, true), styles: { halign: (isNumeric(k) ? 'right' : align[i]) as 'left' | 'right' | 'center', fontStyle: bold ? ('bold' as const) : ('normal' as const) } }
+        return { content: cellText(cell, col, true), styles: { halign: (col.align ?? (isNumeric(k) ? 'right' : align[i])) as 'left' | 'right' | 'center', fontStyle: bold ? ('bold' as const) : ('normal' as const) } }
       })
     autoTable(doc, {
       startY: y + 4,
       margin: { left: margin, right: margin },
       head: [s.columns.map((c, i) => ({ content: c.header, styles: { halign: align[i] as 'left' | 'right' | 'center' } }))],
-      body: s.rows.length ? s.rows.map((cells) => row(cells)) : [[{ content: s.empty ?? 'No data.', colSpan: s.columns.length, styles: { textColor: 120 } }]],
+      body: s.groups
+        ? s.groups.flatMap((g) => [
+            [{ content: `${g.label}${g.right ? `      ${g.right.replace(/₹/g, 'Rs ')}` : ''}`, colSpan: s.columns.length, styles: { fillColor: tint(g.color), fontStyle: 'bold' as const, textColor: 20 } }],
+            ...g.rows.map((cells) => row(cells)),
+          ])
+        : s.rows.length ? s.rows.map((cells) => row(cells)) : [[{ content: s.empty ?? 'No data.', colSpan: s.columns.length, styles: { textColor: 120 } }]],
       foot: s.totals?.map((cells) => row(cells, true)),
       showFoot: 'lastPage',
       theme: 'grid',
@@ -137,8 +149,14 @@ export async function downloadExcel(r: Report) {
       fit(i, c.header.length)
       return { value: c.header, type: String, fontWeight: 'bold', backgroundColor: '#dcfce7', align: isNumeric(c.kind ?? 'text') ? 'right' : 'left' }
     }))
-    if (!s.rows.length) data.push([{ value: s.empty ?? 'No data.', type: String, color: '#78716c' }])
-    for (const cells of s.rows) data.push(s.columns.map((c, i) => { fit(i, cellText(cells[i], c).length); return xcell(cells[i], c as never) }))
+    if (!s.rows.length && !s.groups?.length) data.push([{ value: s.empty ?? 'No data.', type: String, color: '#78716c' }])
+    const put = (cells: unknown[]) => data.push(s.columns.map((c, i) => { fit(i, cellText(cells[i] as never, c).length); return xcell(cells[i], c as never) }))
+    if (s.groups) {
+      for (const g of s.groups) {
+        data.push(s.columns.map((_, i) => ({ value: i === 0 ? `${g.label}${g.right ? `   ${g.right}` : ''}` : '', type: String, fontWeight: 'bold' as const, backgroundColor: tintHex(g.color) })))
+        g.rows.forEach(put)
+      }
+    } else s.rows.forEach(put)
     for (const cells of s.totals ?? []) data.push(s.columns.map((c, i) => xcell(cells[i], c as never, true)))
     if (s.note) data.push([{ value: s.note, type: String, color: '#57534e' }])
   }
