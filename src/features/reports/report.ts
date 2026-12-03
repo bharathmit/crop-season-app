@@ -15,10 +15,8 @@ export type Group = { label: string; color: string; right?: string; rows: Cell[]
 export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cell[][]; totals?: Cell[][]; note?: string; empty?: string; titleCol?: number; chart?: Chart; groups?: Group[]
   // Crop (or other subject) the section belongs to: shown before the heading on screen, as a banner in the PDF when it changes.
   part?: string
-  // Where it appears (default everywhere): e.g. graphs only on screen, a compact layout only in the PDF.
-  show?: { screen?: boolean; pdf?: boolean; excel?: boolean }
-  // PDF only: compact layout of the same data.
-  pdf?: Partial<Pick<Section, 'columns' | 'rows' | 'groups' | 'totals' | 'sub' | 'note' | 'rowColors' | 'pdfBar'>>
+  // Document layout (screen, PDF and Excel) when it differs from the plain data layout above.
+  pdf?: Partial<Pick<Section, 'columns' | 'rows' | 'groups' | 'totals' | 'sub' | 'note' | 'rowColors' | 'pdfBar' | 'titleCol'>>
   // Header colour: expense (red), income (green), info (blue), neutral (grey).
   tone?: 'expense' | 'income' | 'info' | 'neutral' | 'navy' | 'forest'
   // Label / value pairs without a header row (e.g. crop details in 4 columns).
@@ -130,3 +128,21 @@ export function tint(hex: string, amount = 0.85): [number, number, number] {
   return [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - amount) + 255 * amount)) as [number, number, number]
 }
 export const tintHex = (hex: string, amount = 0.85) => `#${tint(hex, amount).map((n) => n.toString(16).padStart(2, '0')).join('')}`
+
+// The sections as every view shows them (document layout applied).
+export const docSections = (r: Report): Section[] => r.sections.map((s) => ({ ...s, ...s.pdf }))
+
+// Shared report styling (screen, PDF, Excel).
+export const STYLE = {
+  ink: '#1f2937', muted: '#6b7280', rule: '#cbd5e1', brand: '#166534', neg: '#b91c1c', zebra: '#f4f6f9',
+}
+export const TONE_HEX: Record<string, { fill: string; text: string; line: string; foot: string }> = {
+  expense: { fill: '#fee2e2', text: '#991b1b', line: '#f87171', foot: '#fee2e2' },
+  income: { fill: '#dcfce7', text: '#166534', line: '#4ade80', foot: '#dcfce7' },
+  info: { fill: '#dbeafe', text: '#1e40af', line: '#60a5fa', foot: '#dbeafe' },
+  neutral: { fill: '#f1f5f9', text: '#334155', line: '#94a3b8', foot: '#f1f5f9' },
+  navy: { fill: '#1e3a5f', text: '#ffffff', line: '#1e3a5f', foot: '#e2e8f0' },
+  forest: { fill: '#155e3b', text: '#ffffff', line: '#155e3b', foot: '#dcfce7' },
+}
+// Colour for row labels / group headings in a table of this tone.
+export const labelInk = (tone: Section['tone']) => (tone === 'navy' || tone === 'forest' ? TONE_HEX[tone].fill : TONE_HEX[tone ?? 'neutral'].text)

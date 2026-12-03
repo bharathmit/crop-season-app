@@ -265,33 +265,26 @@ export default function CropReports() {
       const expTotal = st.reduce((x, r) => x + r.v, 0)
       const incTotal = incCats.reduce((x, r) => x + r.v, 0)
       const pa = (v: number) => (perAc(v, ac) == null ? '' : `${formatINR(perAc(v, ac))}/ac`)
-      const bar = (rows: { name: string; v: number }[], total: number) => rows.filter((r) => r.v).map((r) => ({ label: r.name, values: [r.v], extra: [pa(r.v), share(r.v, total)].filter(Boolean).join(' · ') }))
-      const total = (v: number) => ({ label: 'Total', values: [v], extra: pa(v) })
-      const exp = { series: [{ name: 'Amount', color: EXPENSE_HEX }], palette: true }
 
-      // 1. Crop details + profit / loss
-      sections.push({ ...detailsAndPL(c, p), show: { pdf: false } })
-      // PDF: crop details as 4 columns (label, value, label, value), then a narrow profit / loss table.
+      // 1. Crop details (4 columns: label, value, label, value) and profit / loss
       {
         const dt = detailsAndPL(c, p).groups![0].rows.map((r) => [r[0], r[1]] as Cell[])
         const half = Math.ceil(dt.length / 2)
         sections.push({
-          heading: `${lab} · Crop details`, kv: true, tone: 'info', show: { screen: false, excel: false },
-          columns: [{ header: '' }, { header: '' }, { header: '' }, { header: '' }],
+          heading: `${lab} · Crop details`, kv: true, tone: 'info',
+          columns: [{ header: 'Detail' }, { header: 'Value' }, { header: 'Detail' }, { header: 'Value' }],
           rows: Array.from({ length: half }, (_, i) => [...dt[i], ...(dt[i + half] ?? ['', ''])]),
         })
         sections.push({
-          heading: `${lab} · Profit / loss`, tone: 'info', show: { screen: false, excel: false }, boldFirst: true,
+          heading: `${lab} · Profit / loss`, tone: 'info', boldFirst: true,
           columns: [{ header: 'Metric', pdfWidth: 200 }, { header: 'Total', align: 'right', pdfWidth: 95 }, { header: 'Per acre', align: 'right', pdfWidth: 85 }],
           // Revenue, expense and net are in the tiles at the top.
           rows: plRows(p, ac).slice(3), note: CASH_NOTE,
         })
       }
-      // 2. Each graph followed by its table
-      sections.push({ ...chartSection(`${lab} · Expense by stage`, { ...exp, rows: bar(st, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Stage' }), show: { pdf: false, excel: false } })
-      sections.push({ ...splitTable(`${lab} · Expense by stage`, 'Stage', st, expTotal, ac, 'No expenses yet.') })
-      sections.push({ ...chartSection(`${lab} · Expense by category`, { ...exp, rows: bar(expCats, expTotal), total: total(expTotal) }, { empty: 'No expenses yet.', extraHeader: 'Per acre · %', labelHeader: 'Category' }), show: { pdf: false, excel: false } })
-      sections.push({ ...splitTable(`${lab} · Expense by category`, 'Category', expCats, expTotal, ac, 'No expenses yet.') })
+      // 2. Expense by stage and by category (bar after each name)
+      sections.push(splitTable(`${lab} · Expense by stage`, 'Stage', st, expTotal, ac, 'No expenses yet.'))
+      sections.push(splitTable(`${lab} · Expense by category`, 'Category', expCats, expTotal, ac, 'No expenses yet.'))
       // 3. Income by category (same table layout), then the month graph
       sections.push(splitTable(`${lab} · Income by category`, 'Category', incCats, incTotal, ac, 'No income yet.', 'income'))
       sections.push(chartSection(`${lab} · Expense vs income by month`, { series: [{ name: 'Expense', color: EXPENSE_HEX }, { name: 'Income', color: INCOME_HEX }], rows: monthRows(lines) }, { empty: 'No entries yet.', labelHeader: 'Month' }))
@@ -335,6 +328,7 @@ export default function CropReports() {
         totals: expLines.length ? [['Total expense', '', '', '', '', '', '', '', expSum, perAc(expSum, ac), '', '']] : undefined,
         empty: 'No expense entries yet.',
         pdf: {
+          titleCol: 1,
           columns: compactCols('Supplier / remarks'),
           groups: groupBy(expLines, (t) => t.stage?.name ?? '—', (t) => t.stage?.sort_order ?? 999, stageColour, expSum, compactRow),
           totals: expLines.length ? [['Total', '', '', expSum, perAc(expSum, ac), '']] : undefined,
@@ -352,6 +346,7 @@ export default function CropReports() {
         totals: incLines.length ? [['Total income', '', '', '', '', '', '', incSum, perAc(incSum, ac), '', '']] : undefined,
         empty: 'No income entries yet.',
         pdf: {
+          titleCol: 1,
           columns: compactCols('Buyer / remarks'),
           groups: groupBy(incLines, (t) => t.item?.category?.name ?? '—', catOrder, (_, i) => ['#22c55e', '#14b8a6', '#0ea5e9', '#84cc16', '#10b981'][i % 5], incSum, compactRow),
           totals: incLines.length ? [['Total', '', '', incSum, perAc(incSum, ac), '']] : undefined,

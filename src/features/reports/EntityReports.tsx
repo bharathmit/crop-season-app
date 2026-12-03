@@ -91,6 +91,7 @@ export default function EntityReports({ kind }: { kind: Kind }) {
         tone: 'navy',
         // PDF: compact columns so the list fits A4 portrait.
         pdf: {
+          titleCol: 2,
           columns: [{ header: 'Date', kind: 'date', pdfWidth: 54 }, { header: 'Type', pdfWidth: 46 }, { header: 'Item / category', pdfWidth: 128, pdfTwoLine: true }, { header: 'Qty × rate', align: 'right', pdfWidth: 96 }, { header: 'Net', kind: 'money', pdfWidth: 64, pdfBold: true }, { header: 'Supplier / remarks' }],
           rows: rows.map((t) => [
             t.start_date, t.entry_type === 'income' ? 'Income' : 'Expense',

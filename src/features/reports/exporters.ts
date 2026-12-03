@@ -1,4 +1,4 @@
-import { alignOf, cellParts, cellText, isNumeric, isValueOf, tintHex, type Group, type Report } from './report'
+import { alignOf, cellParts, cellText, docSections, isNumeric, isValueOf, labelInk, STYLE, TONE_HEX, tintHex, type Cell, type Col, type Group, type Report } from './report'
 
 // PDF and Excel downloads. Libraries load only when a download is asked for.
 
@@ -70,10 +70,9 @@ export async function downloadPDF(r: Report) {
   }
 
   let part = ''
-  const visible = r.sections.filter((s) => s.show?.pdf !== false)
+  const visible = docSections(r)
   const parts = new Set(visible.map((s) => s.part).filter(Boolean))
-  for (const base of visible) {
-    const s = { ...base, ...base.pdf }
+  for (const s of visible) {
 
     if (parts.size > 1 && s.part && s.part !== part) {
       part = s.part
@@ -267,51 +266,127 @@ export async function downloadPDF(r: Report) {
   doc.save(`${r.fileName}.pdf`)
 }
 
+// Excel in the same document layout as the PDF: title and report date, coloured headline cells, tinted headers per
+// table type, zebra rows, bold coloured row labels, group heading rows, text bars beside stage / category names.
 export async function downloadExcel(r: Report) {
   const { default: writeXlsxFile } = await import('write-excel-file/browser')
-  type XCell = { value?: string | number | Date | boolean; type?: StringConstructor | NumberConstructor | DateConstructor; format?: string; fontWeight?: 'bold'; backgroundColor?: string; color?: string; align?: 'left' | 'center' | 'right' }
+  type XCell = {
+    value?: string | number | Date | boolean; type?: StringConstructor | NumberConstructor | DateConstructor; format?: string
+    fontWeight?: 'bold'; fontSize?: number; backgroundColor?: string; textColor?: string; align?: 'left' | 'center' | 'right'; alignVertical?: 'top' | 'center'
+    wrap?: boolean; columnSpan?: number; bottomBorderStyle?: 'thin' | 'medium'; bottomBorderColor?: string; topBorderStyle?: 'thin' | 'medium'; topBorderColor?: string; leftBorderStyle?: 'thick'; leftBorderColor?: string
+  }
   const data: (XCell | null)[][] = []
   const widths: number[] = []
-  const fit = (i: number, len: number) => (widths[i] = Math.min(48, Math.max(widths[i] ?? 8, len + 2)))
+  const fit = (i: number, text: string) => {
+    const longest = Math.max(...text.split('\n').map((l) => l.length))
+    widths[i] = Math.min(42, Math.max(widths[i] ?? 9, longest + 2))
+  }
+  const made = /Made (\d{2}-\d{2}-\d{4})/.exec(r.subtitle)?.[1] ?? ''
 
-  const xcell = (cell: unknown, col: { header: string; kind?: never }, bold = false): XCell | null => {
+  const value = (cell: unknown, col: Col): XCell => {
     const { v, k } = cellParts(cell as never, col)
-    const b = bold ? { fontWeight: 'bold' as const } : {}
-    if (k === 'check') return { value: v ? '✓' : '', type: String, align: 'center', ...b }
-    if (v == null || v === '') return bold ? { ...b } : null
-    if (typeof v === 'string' && !isValueOf(v, k)) return { value: v, type: String, align: isNumeric(k) ? 'right' : 'left', ...b }
-    if (k === 'money' || k === 'number' || k === 'pct') {
+    if (k === 'check') return { value: v ? '✓' : '', type: String, align: 'center' }
+    if (v == null || v === '') return { value: v === '' ? '' : isNumeric(k) || k === 'date' ? '—' : '', type: String, align: isNumeric(k) ? 'right' : 'left' }
+    if (typeof v === 'string' && !isValueOf(v, k)) return { value: v, type: String, align: col.align ?? (isNumeric(k) ? 'right' : 'left'), wrap: v.includes('\n') }
+    if (isNumeric(k)) {
       const n = Number(v)
-      if (!Number.isFinite(n)) return { value: String(v), type: String, ...b }
-      return { value: k === 'pct' ? n / 100 : n, type: Number, format: k === 'pct' ? '0.0%' : k === 'money' ? '#,##0.00' : '#,##0.##', ...b }
+      return { value: k === 'pct' ? n / 100 : n, type: Number, format: k === 'pct' ? '0.0%' : k === 'money' ? '"Rs "#,##0.00;[Red]-"Rs "#,##0.00' : '#,##0.##', align: 'right', textColor: n < 0 ? STYLE.neg : undefined }
     }
-    if (k === 'date') return { value: new Date(`${String(v).slice(0, 10)}T00:00:00Z`), type: Date, format: 'dd-mm-yyyy', ...b }
-    return { value: String(v), type: String, ...b }
+    if (k === 'date') return { value: new Date(`${String(v).slice(0, 10)}T00:00:00Z`), type: Date, format: 'dd-mm-yyyy', align: 'left' }
+    return { value: String(v), type: String, align: col.align ?? 'left', wrap: String(v).includes('\n') }
   }
 
-  data.push([{ value: r.title, type: String, fontWeight: 'bold' }])
-  data.push([{ value: r.subtitle, type: String, color: '#57534e' }])
-  for (const s of r.sections) {
-    if (s.show?.excel === false) continue
+  // Title block
+  data.push([{ value: 'CROP SEASON MANAGER', type: String, fontWeight: 'bold', textColor: STYLE.brand, fontSize: 9 }])
+  data.push([{ value: r.title, type: String, fontWeight: 'bold', fontSize: 15, textColor: STYLE.ink }])
+  if (made) data.push([{ value: `Report date: ${made}`, type: String, textColor: STYLE.muted }])
+
+  // Headline cells: label / amount / per acre, each in its colour.
+  if (r.kpis?.length) {
     data.push([])
-    data.push([{ value: s.heading, type: String, fontWeight: 'bold', color: '#166534' }])
-    if (s.sub) data.push([{ value: s.sub, type: String, color: '#57534e' }])
-    data.push(s.columns.map((c, i) => {
-      fit(i, c.header.length)
-      return { value: c.header, type: String, fontWeight: 'bold', backgroundColor: '#f3f4f6', align: isNumeric(c.kind ?? 'text') ? 'right' : 'left' }
+    const tint = (c: string) => tintHex(c, 0.9)
+    data.push(r.kpis.map((k) => ({ value: k.label.toUpperCase(), type: String, fontWeight: 'bold', fontSize: 8, textColor: k.color ?? STYLE.brand, backgroundColor: tint(k.color ?? STYLE.brand), topBorderStyle: 'medium', topBorderColor: k.color ?? STYLE.brand })))
+    data.push(r.kpis.map((k) => {
+      const neg = k.value != null && k.value < 0
+      return { value: k.value ?? 0, type: Number, format: (k.kind ?? 'money') === 'money' ? '"Rs "#,##0;-"Rs "#,##0' : '#,##0.##', fontWeight: 'bold', fontSize: 13, align: 'left', textColor: neg ? STYLE.neg : (k.color ?? STYLE.ink), backgroundColor: tint(k.color ?? STYLE.brand) }
     }))
-    if (!s.rows.length && !s.groups?.length) data.push([{ value: s.empty ?? 'No data.', type: String, color: '#78716c' }])
-    const put = (cells: unknown[]) => data.push(s.columns.map((c, i) => { fit(i, cellText(cells[i] as never, c).length); return xcell(cells[i], c as never) }))
+    data.push(r.kpis.map((k) => ({ value: k.sub ?? '', type: String, fontWeight: 'bold', fontSize: 8, textColor: k.color ?? STYLE.muted, backgroundColor: tint(k.color ?? STYLE.brand) })))
+    r.kpis.forEach((k, i) => fit(i, k.label.toUpperCase()))
+  }
+
+  const xs = docSections(r)
+  const xparts = new Set(xs.map((s) => s.part).filter(Boolean))
+  let xpart = ''
+  for (const s of xs) {
+    data.push([])
+    if (xparts.size > 1 && s.part && s.part !== xpart && (xpart = s.part)) data.push([{ value: s.part, type: String, fontWeight: 'bold', textColor: '#ffffff', backgroundColor: STYLE.brand, fontSize: 11 }])
+    data.push([{ value: s.heading, type: String, fontWeight: 'bold', fontSize: 12, textColor: STYLE.brand }])
+    if (s.sub) data.push([{ value: s.sub, type: String, textColor: STYLE.muted }])
+
+    // Charts become small tables (amounts in their series colour).
+    if (s.chart) {
+      const ch = s.chart
+      const head = [s.columns[0]?.header || 'Item', ...ch.series.map((x) => x.name)]
+      data.push(head.map((h, i) => ({ value: h, type: String, fontWeight: 'bold', backgroundColor: TONE_HEX.neutral.fill, textColor: TONE_HEX.neutral.text, align: i ? 'right' : 'left', bottomBorderStyle: 'medium', bottomBorderColor: TONE_HEX.neutral.line })))
+      ch.rows.forEach((row, ri) => {
+        const bg = ri % 2 ? STYLE.zebra : undefined
+        fit(0, row.label)
+        data.push([{ value: row.label, type: String, fontWeight: 'bold', backgroundColor: bg }, ...row.values.map((v, i) => ({ value: v, type: Number, format: '"Rs "#,##0;-"Rs "#,##0', fontWeight: 'bold' as const, textColor: ch.series[i].color, backgroundColor: bg, align: 'right' as const }))])
+      })
+      if (!ch.rows.length) data.push([{ value: s.empty ?? 'No data.', type: String, textColor: STYLE.muted }])
+      continue
+    }
+
+    // Bar column after the name (text bar, colour per row).
+    let cols: Col[] = s.columns
+    let rows = s.rows
+    let totals = s.totals
+    const barSrc = s.pdfBar && !s.groups ? s.pdfBar.value + 1 : null
+    if (barSrc != null) {
+      const ins = <T,>(row: T[], v: T) => [row[0], v, ...row.slice(1)]
+      cols = ins(cols, { header: '' })
+      rows = rows.map((x) => ins(x, ''))
+      totals = totals?.map((x) => ins(x, ''))
+    }
+    const barMax = barSrc == null ? 1 : Math.max(1, ...rows.map((x) => Math.abs(Number(cellParts(x[barSrc], cols[barSrc]).v) || 0)))
+    const tone = TONE_HEX[s.tone ?? 'neutral']
+    const ink = labelInk(s.tone)
+
+    if (!s.kv) {
+      data.push(cols.map((c, i) => {
+        fit(i, c.header)
+        return { value: c.header, type: String, fontWeight: 'bold', backgroundColor: tone.fill, textColor: tone.text, align: c.align ?? alignOf(c) === 'right' ? 'right' : 'left', bottomBorderStyle: 'medium', bottomBorderColor: tone.line }
+      }))
+    }
+    const line = { bottomBorderStyle: 'thin' as const, bottomBorderColor: STYLE.rule }
+    const bodyRow = (cells: Cell[], zebra: boolean, ri: number, edge?: string) => {
+      data.push(cols.map((c, i) => {
+        const x: XCell = { ...value(cells[i], c), ...line, alignVertical: 'top', backgroundColor: zebra ? STYLE.zebra : undefined }
+        fit(i, String(cellText(cells[i], c)))
+        const label = s.kv ? i % 2 === 0 : s.boldFirst && i === 0
+        if (label) Object.assign(x, { fontWeight: 'bold', textColor: ink })
+        if (c.pdfBold || c.pdfTwoLine) x.fontWeight = 'bold'
+        if (i === 0 && edge) Object.assign(x, { leftBorderStyle: 'thick', leftBorderColor: edge })
+        if (barSrc != null && i === 1) {
+          const val = Math.abs(Number(cellParts(cells[barSrc], cols[barSrc]).v) || 0)
+          return { ...x, value: '█'.repeat(Math.max(val ? 1 : 0, Math.round((val / barMax) * 14))), type: String, textColor: s.rowColors?.[ri] ?? STYLE.brand }
+        }
+        return x
+      }))
+    }
     if (s.groups) {
       for (const g of s.groups) {
-        data.push(s.columns.map((_, i) => ({ value: i === 0 ? `${g.label}${g.right ? `   ${g.right}` : ''}` : '', type: String, fontWeight: 'bold' as const, backgroundColor: tintHex(g.color) })))
-        g.rows.forEach(put)
+        const tint = tintHex(ink, 0.9)
+        data.push([{ value: `${g.label}     ${g.right ?? ''}`, type: String, fontWeight: 'bold', fontSize: 11, textColor: ink, backgroundColor: tint, columnSpan: cols.length, leftBorderStyle: 'thick', leftBorderColor: g.color }, ...cols.slice(1).map(() => null)])
+        g.rows.forEach((cells, ri) => bodyRow(cells, ri % 2 === 1, ri, g.color))
       }
-    } else s.rows.forEach(put)
-    for (const cells of s.totals ?? []) data.push(s.columns.map((c, i) => xcell(cells[i], c as never, true)))
-    if (s.note) data.push([{ value: s.note, type: String, color: '#57534e' }])
+    } else rows.forEach((cells, ri) => bodyRow(cells, ri % 2 === 1, ri))
+    if (!rows.length && !s.groups?.length) data.push([{ value: s.empty ?? 'No data.', type: String, textColor: STYLE.muted }])
+    for (const cells of totals ?? []) {
+      data.push(cols.map((c, i) => ({ ...value(cells[i], c), fontWeight: 'bold', backgroundColor: tone.foot, topBorderStyle: 'medium', topBorderColor: tone.line })))
+    }
+    if (s.note) data.push([{ value: s.note, type: String, textColor: STYLE.muted }])
   }
-  // Title / note cells span visually; keep column A from growing to their width.
-  widths[0] = Math.max(widths[0] ?? 12, 12)
-  await writeXlsxFile(data as never, { columns: widths.map((width) => ({ width })), sheet: 'Report' }).toFile(`${r.fileName}.xlsx`)
+  widths[0] = Math.max(widths[0] ?? 14, 14)
+  await writeXlsxFile(data as never, { columns: widths.map((width) => ({ width })), sheet: 'Report', showGridLines: false }).toFile(`${r.fileName}.xlsx`)
 }
