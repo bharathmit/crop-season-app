@@ -2,7 +2,8 @@ import { formatDate, formatINR } from '../../lib/format'
 
 // One report model drives the screen view, the PDF and the Excel file.
 export type Kind = 'text' | 'money' | 'number' | 'pct' | 'date' | 'check'
-export type Col = { header: string; kind?: Kind; align?: 'left' | 'right'; pdfWidth?: number }
+// pdfTwoLine: first line bold, the rest muted (e.g. item over category). pdfBold: bold values.
+export type Col = { header: string; kind?: Kind; align?: 'left' | 'right'; pdfWidth?: number; pdfTwoLine?: boolean; pdfBold?: boolean }
 // A cell is a plain value (formatted by its column kind) or a value with its own kind.
 export type Cell = string | number | boolean | null | undefined | { v: number | string | null | undefined; k: Kind }
 // Horizontal bar chart: one or two series per row. `palette`: one colour per row (single series).
@@ -17,18 +18,22 @@ export type Section = { heading: string; sub?: string; columns: Col[]; rows: Cel
   // Where it appears (default everywhere): e.g. graphs only on screen, a compact layout only in the PDF.
   show?: { screen?: boolean; pdf?: boolean; excel?: boolean }
   // PDF only: compact layout of the same data.
-  pdf?: Partial<Pick<Section, 'columns' | 'rows' | 'groups' | 'totals' | 'sub' | 'note' | 'rowColors'>>
+  pdf?: Partial<Pick<Section, 'columns' | 'rows' | 'groups' | 'totals' | 'sub' | 'note' | 'rowColors' | 'pdfBar'>>
   // Header colour: expense (red), income (green), info (blue), neutral (grey).
-  tone?: 'expense' | 'income' | 'info' | 'neutral'
+  tone?: 'expense' | 'income' | 'info' | 'neutral' | 'navy' | 'forest'
   // Label / value pairs without a header row (e.g. crop details in 4 columns).
   kv?: boolean
   // PDF: coloured line under the first cell of each body row (e.g. one colour per stage).
   rowColors?: string[]
   // PDF table width; default narrow for small tables, full width for wide ones.
   pdfTableWidth?: number | 'full'
+  // PDF: a bar column after the name, length from column `value` (rowColors give the colours).
+  pdfBar?: { value: number }
+  // PDF: first column (row names) bold in the table colour.
+  boldFirst?: boolean
 }
 // Headline figures shown as tiles at the top of the PDF.
-export type Kpi = { label: string; value: number | null; kind?: Kind; sub?: string }
+export type Kpi = { label: string; value: number | null; kind?: Kind; sub?: string; color?: string }
 export type Report = { title: string; subtitle: string; fileName: string; sections: Section[]; landscape?: boolean; kpis?: Kpi[] }
 
 export function cellParts(c: Cell, col: Col): { v: Cell; k: Kind } {

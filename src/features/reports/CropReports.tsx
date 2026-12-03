@@ -152,8 +152,14 @@ export default function CropReports() {
       rows: rows.map(toRow),
       totals: rows.length ? [['Total', total, perAc(total, acres), 100]] : undefined,
       empty,
-      pdf: { rows: nonZero.map(toRow), rowColors: nonZero.map((_, i) => PALETTE_HEX[i % PALETTE_HEX.length]) },
-      pdfTableWidth: 380,
+      // PDF: same fixed widths in every such table so the Amount columns line up; a bar after the name.
+      pdf: {
+        columns: [{ header: first, pdfWidth: 140 }, { header: 'Amount', kind: 'money', pdfWidth: 80 }, { header: 'Per acre', kind: 'money', pdfWidth: 75 }, { header: '%', kind: 'pct', pdfWidth: 50 }],
+        rows: nonZero.map(toRow),
+        rowColors: nonZero.map((_, i) => (tone === 'income' ? ['#22c55e', '#14b8a6', '#84cc16', '#10b981'][i % 4] : PALETTE_HEX[i % PALETTE_HEX.length])),
+        pdfBar: { value: 1 },
+      },
+      boldFirst: true,
     }
   }
 
@@ -275,8 +281,8 @@ export default function CropReports() {
           rows: Array.from({ length: half }, (_, i) => [...dt[i], ...(dt[i + half] ?? ['', ''])]),
         })
         sections.push({
-          heading: `${lab} · Profit / loss`, tone: 'info', show: { screen: false, excel: false }, pdfTableWidth: 380,
-          columns: [{ header: 'Metric' }, { header: 'Total', align: 'right' }, { header: 'Per acre', align: 'right' }],
+          heading: `${lab} · Profit / loss`, tone: 'info', show: { screen: false, excel: false }, boldFirst: true,
+          columns: [{ header: 'Metric', pdfWidth: 200 }, { header: 'Total', align: 'right', pdfWidth: 95 }, { header: 'Per acre', align: 'right', pdfWidth: 85 }],
           rows: plRows(p, ac), note: CASH_NOTE,
         })
       }
@@ -304,7 +310,7 @@ export default function CropReports() {
         })
       }
       // PDF: compact entry rows (item over category, qty × rate, supplier over remarks) so the table fits A4 portrait.
-      const compactCols = (who: string) => [{ header: 'Date', kind: 'date' as const, pdfWidth: 54 }, { header: 'Item / category', pdfWidth: 128 }, { header: 'Qty × rate', align: 'right' as const, pdfWidth: 96 }, { header: 'Net', kind: 'money' as const, pdfWidth: 62 }, { header: 'Per acre', kind: 'money' as const, pdfWidth: 56 }, { header: who }]
+      const compactCols = (who: string) => [{ header: 'Date', kind: 'date' as const, pdfWidth: 54 }, { header: 'Item / category', pdfWidth: 128, pdfTwoLine: true }, { header: 'Qty × rate', align: 'right' as const, pdfWidth: 96 }, { header: 'Net', kind: 'money' as const, pdfWidth: 62, pdfBold: true }, { header: 'Per acre', kind: 'money' as const, pdfWidth: 56 }, { header: who }]
       const compactRow = (t: Entry): Cell[] => [
         t.start_date,
         `${t.item?.name ?? ''}${t.item?.category?.name ? `\n${t.item.category.name}` : ''}`,
@@ -320,7 +326,7 @@ export default function CropReports() {
       const incSum = incLines.reduce((x, t) => x + Number(t.net_amount), 0)
       sections.push({
         heading: `${lab} · Expense entries by stage`,
-        tone: 'expense',
+        tone: 'navy',
         sub: `${expLines.length} ${expLines.length === 1 ? 'entry' : 'entries'} · stage order, then date`,
         columns: [{ header: 'Date', kind: 'date' }, { header: 'Category' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Subsidy', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Supplier' }, { header: 'Remarks' }],
         rows: [],
@@ -337,7 +343,7 @@ export default function CropReports() {
       const catOrder = (t: Entry) => incCats.findIndex((x) => x.name === (t.item?.category?.name ?? '—'))
       sections.push({
         heading: `${lab} · Income entries by category`,
-        tone: 'income',
+        tone: 'forest',
         sub: `${incLines.length} ${incLines.length === 1 ? 'entry' : 'entries'} · date order`,
         columns: [{ header: 'Date', kind: 'date' }, { header: 'Item' }, { header: 'Qty', kind: 'number' }, { header: 'Unit' }, { header: 'Rate', kind: 'money' }, { header: 'Amount', kind: 'money' }, { header: 'Govt bonus', kind: 'money' }, { header: 'Net', kind: 'money' }, { header: 'Per acre', kind: 'money' }, { header: 'Buyer' }, { header: 'Remarks' }],
         rows: [],
@@ -354,8 +360,8 @@ export default function CropReports() {
       sections.push({
         heading: `${lab} · Total`,
         tone: 'info',
-        pdfTableWidth: 380,
-        columns: [{ header: '' }, { header: 'Amount', kind: 'money' }, { header: 'Per acre', kind: 'money' }],
+        boldFirst: true,
+        columns: [{ header: '', pdfWidth: 200 }, { header: 'Amount', kind: 'money', pdfWidth: 95 }, { header: 'Per acre', kind: 'money', pdfWidth: 85 }],
         rows: [['Total expense', expSum, perAc(expSum, ac)], ['Total income', incSum, perAc(incSum, ac)]],
         totals: [['Net profit / loss', incSum - expSum, perAc(incSum - expSum, ac)]],
       })
@@ -373,10 +379,10 @@ export default function CropReports() {
         const acres = chosen.reduce((x, c) => x + Number(c.area_acres), 0)
         const pa = (v: number) => `${formatINR(perAc(v, acres))} / acre`
         return [
-          { label: 'Total expense', value: sum('expense'), sub: pa(sum('expense')) },
-          { label: 'Total income', value: sum('revenue'), sub: pa(sum('revenue')) },
-          { label: 'Net profit / loss', value: sum('profit'), sub: pa(sum('profit')) },
-          { label: 'Area', value: acres, kind: 'number' as const, sub: `acres · ${chosen.length} ${chosen.length === 1 ? 'crop' : 'crops'}` },
+          { label: 'Total expense', value: sum('expense'), sub: pa(sum('expense')), color: '#dc2626' },
+          { label: 'Total income', value: sum('revenue'), sub: pa(sum('revenue')), color: '#16a34a' },
+          { label: 'Net profit / loss', value: sum('profit'), sub: pa(sum('profit')), color: '#2563eb' },
+          { label: 'Area', value: acres, kind: 'number' as const, sub: `acres · ${chosen.length} ${chosen.length === 1 ? 'crop' : 'crops'}`, color: '#d97706' },
         ]
       })(),
       fileName: safeName(`Profit loss ${chosen.length === 1 ? `${chosen[0].crop_name} ${chosen[0].season} ${chosen[0].season_year} ` : 'all crops '}${today}`),

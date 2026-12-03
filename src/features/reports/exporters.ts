@@ -11,11 +11,13 @@ const RULE: RGB = [221, 225, 230]
 const BRAND: RGB = [22, 101, 52]
 const NEG: RGB = [185, 28, 28]
 const ZEBRA: RGB = [244, 246, 249]
-const TONES: Record<string, { fill: RGB; text: RGB; line: RGB }> = {
+const TONES: Record<string, { fill: RGB; text: RGB; line: RGB; foot?: RGB }> = {
   expense: { fill: [254, 226, 226], text: [153, 27, 27], line: [248, 113, 113] },
   income: { fill: [220, 252, 231], text: [22, 101, 52], line: [74, 222, 128] },
   info: { fill: [219, 234, 254], text: [30, 64, 175], line: [96, 165, 250] },
   neutral: { fill: [241, 245, 249], text: [51, 65, 85], line: [148, 163, 184] },
+  navy: { fill: [30, 58, 95], text: [255, 255, 255], line: [30, 58, 95], foot: [226, 232, 240] },
+  forest: { fill: [21, 94, 59], text: [255, 255, 255], line: [21, 94, 59], foot: [220, 252, 231] },
 }
 const hexRGB = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB
 const darker = (c: RGB, f = 0.55): RGB => c.map((n) => Math.round(n * f)) as RGB
@@ -56,11 +58,12 @@ export async function downloadPDF(r: Report) {
     const n = r.kpis.length, gap = 8, tw = (CW - gap * (n - 1)) / n, th = 44
     r.kpis.forEach((k, i) => {
       const x = M + i * (tw + gap)
-      doc.setFillColor(249, 250, 251).setDrawColor(...RULE).setLineWidth(0.6).roundedRect(x, y, tw, th, 3, 3, 'FD')
-      doc.setFillColor(...BRAND).rect(x, y + 3, 2.2, th - 6, 'F')
-      font(6.8, 'bold', MUTED).text(k.label.toUpperCase(), x + 10, y + 12)
+      const c = hexRGB(k.color ?? '#166534')
       const neg = k.value != null && k.value < 0 && (k.kind ?? 'money') === 'money'
-      font(12, 'bold', neg ? NEG : INK).text(cellText({ v: k.value, k: k.kind ?? 'money' }, { header: '' }, true), x + 10, y + 27)
+      doc.setFillColor(...(c.map((n) => Math.round(n * 0.08 + 255 * 0.92)) as RGB)).setDrawColor(...(c.map((n) => Math.round(n * 0.35 + 255 * 0.65)) as RGB)).setLineWidth(0.7).roundedRect(x, y, tw, th, 3, 3, 'FD')
+      doc.setFillColor(...c).rect(x, y + 3, 2.6, th - 6, 'F')
+      font(6.8, 'bold', darker(c, 0.8)).text(k.label.toUpperCase(), x + 10, y + 12)
+      font(12.5, 'bold', neg ? NEG : darker(c, 0.85)).text(cellText({ v: k.value, k: k.kind ?? 'money' }, { header: '' }, true), x + 10, y + 27)
       if (k.sub) font(6.8, 'normal', MUTED).text(rs(k.sub), x + 10, y + 38)
     })
     y += th + 16
@@ -126,11 +129,23 @@ export async function downloadPDF(r: Report) {
       continue
     }
 
-    const cols = s.columns
+    // Bar column next to the name (length from the value column, colour per row).
+    let cols = s.columns
+    if (s.pdfBar && !s.groups) {
+      const ins = <T,>(row: T[], v: T) => [row[0], v, ...row.slice(1)]
+      cols = ins(cols, { header: '', pdfWidth: 100 })
+      s.rows = s.rows.map((r) => ins(r, ''))
+      s.totals = s.totals?.map((r) => ins(r, ''))
+    }
+    const barOf = s.pdfBar && !s.groups ? s.pdfBar.value + 1 : null
+    const barMax = barOf == null ? 1 : Math.max(1, ...s.rows.map((r) => Math.abs(Number(cellParts(r[barOf], cols[barOf]).v) || 0)))
     const tone = TONES[s.tone ?? 'neutral']
+    // Row labels (key names, metric names) bold in the table's colour.
+    const labelInk: RGB = s.tone === 'navy' || s.tone === 'forest' ? tone.fill : tone.text
     const al = cols.map(alignOf)
     const fixed = cols.some((c) => c.pdfWidth)
-    const width = s.pdfTableWidth === 'full' || fixed || s.kv || cols.length > 5 ? CW : Math.min(CW, s.pdfTableWidth ?? 150 + 80 * (cols.length - 1))
+    const fixedSum = cols.every((c) => c.pdfWidth) ? cols.reduce((x, c) => x + (c.pdfWidth ?? 0), 0) : 0
+    const width = s.kv ? 456 : fixedSum ? Math.min(CW, fixedSum) : s.pdfTableWidth === 'full' || fixed || cols.length > 5 ? CW : Math.min(CW, s.pdfTableWidth ?? 150 + 80 * (cols.length - 1))
     const cell = (cells: unknown[], bold: boolean) =>
       cols.map((col, i) => {
         const c = cells[i] as never
@@ -141,8 +156,8 @@ export async function downloadPDF(r: Report) {
           content: cellText(c, col, true),
           styles: {
             halign: (s.kv ? 'left' : (col.align ?? (isNumeric(k) ? 'right' : al[i]))) as 'left' | 'right' | 'center',
-            fontStyle: (bold || kvLabel ? 'bold' : 'normal') as 'bold' | 'normal',
-            textColor: neg ? NEG : kvLabel ? MUTED : INK,
+            fontStyle: (bold || kvLabel || col.pdfBold || (s.boldFirst && i === 0) ? 'bold' : 'normal') as 'bold' | 'normal',
+            textColor: neg ? NEG : kvLabel || (s.boldFirst && i === 0 && !bold) ? labelInk : INK,
           },
         }
       })
@@ -153,11 +168,12 @@ export async function downloadPDF(r: Report) {
     const columnStyles: Record<number, { cellWidth: 'wrap' | 'auto' | number }> = {}
     cols.forEach((c, i) => {
       if (c.pdfWidth) columnStyles[i] = { cellWidth: c.pdfWidth }
-      else if (s.kv) columnStyles[i] = { cellWidth: i % 2 === 0 ? 78 : 'auto' }
+      else if (s.kv) columnStyles[i] = { cellWidth: [72, 150, 84, 150][i] ?? 'auto' }
       else if (isNumeric(c.kind ?? 'text') || c.kind === 'date' || c.kind === 'check') columnStyles[i] = { cellWidth: 'wrap' }
     })
     // Row index → colour of the line under its first cell.
     const marks = s.rowColors
+    const twoLine = new Map<string, string[]>()
     let zebra = 0
     const zebraRows = new Set<number>()
     body.forEach((row, i) => {
@@ -178,11 +194,20 @@ export async function downloadPDF(r: Report) {
       theme: 'plain',
       styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 3.2, bottom: 3.2, left: 5, right: 5 }, textColor: INK, overflow: 'linebreak', valign: 'top', lineColor: RULE, lineWidth: { bottom: 0.4 } },
       headStyles: { fillColor: tone.fill, textColor: tone.text, fontStyle: 'bold', fontSize: 7.5, lineWidth: { bottom: 0.9 }, lineColor: tone.line },
-      footStyles: { fillColor: tone.fill, textColor: INK, fontStyle: 'bold', lineWidth: { top: 0.9, bottom: 0 }, lineColor: tone.line },
+      footStyles: { fillColor: tone.foot ?? tone.fill, textColor: INK, fontStyle: 'bold', lineWidth: { top: 0.9, bottom: 0 }, lineColor: tone.line },
       columnStyles,
       didParseCell: (d) => {
+        // Measure two-line cells in bold so the bold first line never spills into the next column.
+        if (d.section === 'body' && cols[d.column.index]?.pdfTwoLine) d.cell.styles.fontStyle = 'bold'
         if (d.section === 'body' && zebraRows.has(d.row.index)) d.cell.styles.fillColor = ZEBRA
         if (s.kv && d.section === 'body' && d.row.index % 2 === 1) d.cell.styles.fillColor = ZEBRA
+        if (s.kv && d.column.index === 2) d.cell.styles.cellPadding = { top: 3.2, bottom: 3.2, left: 16, right: 5 }
+      },
+      willDrawCell: (d) => {
+        if (d.section === 'body' && cols[d.column.index]?.pdfTwoLine && d.cell.text?.length) {
+          twoLine.set(`${d.row.index}:${d.column.index}`, [...d.cell.text])
+          d.cell.text = []
+        }
       },
       didDrawCell: (d) => {
         if (d.section !== 'body') return
@@ -196,12 +221,20 @@ export async function downloadPDF(r: Report) {
           if (g.right) font(8.5, 'bold', darker(c)).text(rs(g.right), d.cell.x + 9 + doc.getTextWidth(g.label) + 14, d.cell.y + 11.5)
           return
         }
-        // Coloured underline under the first cell's text.
-        if (marks && d.column.index === 0 && marks[d.row.index]) {
-          const text = String((d.cell.text ?? []).join(' '))
-          font(8, 'normal')
-          const w = Math.min(doc.getTextWidth(text), d.cell.width - 10)
-          doc.setDrawColor(...hexRGB(marks[d.row.index])).setLineWidth(1.6).line(d.cell.x + 5, d.cell.y + d.cell.height - 2.5, d.cell.x + 5 + w, d.cell.y + d.cell.height - 2.5)
+        // Bar next to the name: length from the amount, colour per row.
+        if (barOf != null && d.column.index === 1 && s.rows[d.row.index]) {
+          const val = Math.abs(Number(cellParts(s.rows[d.row.index][barOf], cols[barOf]).v) || 0)
+          const color = marks?.[d.row.index] ?? '#166534'
+          doc.setFillColor(241, 245, 249).rect(d.cell.x + 4, d.cell.y + d.cell.height / 2 - 3, d.cell.width - 8, 6, 'F')
+          if (val) doc.setFillColor(...hexRGB(color)).rect(d.cell.x + 4, d.cell.y + d.cell.height / 2 - 3, (d.cell.width - 8) * (val / barMax), 6, 'F')
+        }
+        // Two-line cells: first line bold, the rest muted.
+        const lines = twoLine.get(`${d.row.index}:${d.column.index}`)
+        if (lines) {
+          const pad = 5, lh = 8 * 1.15
+          lines.forEach((t, li) => {
+            font(8, li === 0 ? 'bold' : 'normal', li === 0 ? INK : MUTED).text(t, d.cell.x + pad, d.cell.y + 3.2 + 7 + li * lh)
+          })
         }
       },
     })

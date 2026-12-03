@@ -88,9 +88,10 @@ export default function EntityReports({ kind }: { kind: Kind }) {
         rows: rows.map((t) => [t.start_date, t.entry_type === 'income' ? 'Income' : 'Expense', t.item?.category?.name ?? '', t.item?.name ?? '', t.quantity, t.unit, t.rate, t.amount, Number(t.govt_support) || null, t.net_amount, t.party, t.remarks]),
         totals: rows.length ? [['Expense', '', '', '', '', '', '', '', '', x, '', ''], ['Income', '', '', '', '', '', '', '', '', y, '', ''], ['Net', '', '', '', '', '', '', '', '', y - x, '', '']] : undefined,
         empty: 'No entries in this period.',
+        tone: 'navy',
         // PDF: compact columns so the list fits A4 portrait.
         pdf: {
-          columns: [{ header: 'Date', kind: 'date', pdfWidth: 54 }, { header: 'Type', pdfWidth: 46 }, { header: 'Item / category', pdfWidth: 128 }, { header: 'Qty × rate', align: 'right', pdfWidth: 96 }, { header: 'Net', kind: 'money', pdfWidth: 64 }, { header: 'Supplier / remarks' }],
+          columns: [{ header: 'Date', kind: 'date', pdfWidth: 54 }, { header: 'Type', pdfWidth: 46 }, { header: 'Item / category', pdfWidth: 128, pdfTwoLine: true }, { header: 'Qty × rate', align: 'right', pdfWidth: 96 }, { header: 'Net', kind: 'money', pdfWidth: 64, pdfBold: true }, { header: 'Supplier / remarks' }],
           rows: rows.map((t) => [
             t.start_date, t.entry_type === 'income' ? 'Income' : 'Expense',
             `${t.item?.name ?? ''}${t.item?.category?.name ? `\n${t.item.category.name}` : ''}`,
