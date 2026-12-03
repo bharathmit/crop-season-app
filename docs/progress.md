@@ -44,6 +44,8 @@ Update at the end of every session: tick what is done, set the current step, add
 - [x] Tasks page (/tasks): Open / Overdue / Due today / Next 7 days / Done chips, All / Crops / Farm / Machines, grouped by crop › stage, farm, machine; tick; add / edit / delete (TaskForm; quick add /add/task); crop panel 'This stage's tasks' + tasks tile → /tasks?crop=
 - [x] Dashboard (Home): farm card + switcher, This month / This year / All time, net profit / income / expense with per acre, crop / farm / machinery net, expense by stage or category, expense vs income last 6 months, crops summary, overdue & due-soon tasks
 
+- [x] Crop Summary: tap a row in Expense by stage / category → popup with that stage's entries grouped by category (or that category's entries grouped by stage), subtotals with per acre and %
+
 ## Phase 5 — Reports
 - [x] Reports page: crop P&L (revenue, expense, profit with per acre, ROI, cost-benefit, net yield, avg price, profit / qtl, break-even yield + price)
 - [x] Expense by stage table (v_crop_stage_summary) + crop panel / dashboard bars
@@ -91,3 +93,4 @@ Update at the end of every session: tick what is done, set the current step, add
 - 2026-11-04 — Amounts back to left-aligned (space under labels kept) on Home and crop page. Closed crops default to the last one year. Edit crop: Current stage picker. Crop Summary: compact details line + one-row current stage with Move to next and Edit stages (tap-a-stage chips removed); Expense by stage / category is one card with a Stage / Category toggle like Home. Responsive check at 360/768/1280.
 - 2026-11-04 — Entry form: Stage and Category are dropdowns; stage defaults to the crop's current stage (item's usual stage no longer overrides); 'Others' stage option (created on the crop on first use, listed last, skipped by stage moves). Crop entries: stage dropdown with icon, collapsible stage panels (current stage open) with Expenses / Income sections, stage order then oldest date first; crops open on All. Summary: details line without sowing date / status; 'Change stage' opens a confirm sheet (no one-tap stage change). Responsive check at 360/768/1280.
 - 2026-11-04 — Crop Tasks tab: row 1 Overdue / Open / Done, row 2 All + Add task; collapsible stage panels (current open, overdue badge) with Overdue / Open / Done sections. Task form from a crop: no Crop / Farm / Machine tabs, crop fixed, stage defaults to current with 'Others' option (created on first use). Responsive check at 360/768/1280.
+- 2026-12-03 — Crop Summary: Expense by stage / category rows open a popup (ExpenseDrilldown) listing the row's entries grouped by the other split, with subtotal, per acre, % and bill link. Responsive check at 360/768/1280.

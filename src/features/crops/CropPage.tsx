@@ -13,6 +13,7 @@ import type { Crop, Farm } from '../../types/domain'
 import StageEditor from '../stages/StageEditor'
 import { dbMessage } from '../farms/data'
 import { isOthersStage, useCropStages } from './data'
+import ExpenseDrilldown from './ExpenseDrilldown'
 import EntriesPage from '../transactions/EntriesPage'
 import { useCropTransactions } from '../transactions/data'
 import TaskItem from '../tasks/TaskItem'
@@ -74,6 +75,7 @@ function Summary({ crop, tasks, moneyKey, onChanged }: { crop: Crop; tasks: Task
   const txs = useCropTransactions(crop.id)
   const [editStages, setEditStages] = useState(false)
   const [split, setSplit] = useState<'stage' | 'category'>('stage')
+  const [drill, setDrill] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -183,8 +185,11 @@ function Summary({ crop, tasks, moneyKey, onChanged }: { crop: Crop; tasks: Task
             ))}
           </div>
         </div>
-        <Bars rows={split === 'stage' ? byStage : byCategory} empty="No expenses yet." />
+        <Bars rows={split === 'stage' ? byStage : byCategory} empty="No expenses yet." onSelect={setDrill} />
+        {byStage.length > 0 && <p className="mt-2 text-xs text-teal-700">Tap a {split} to see its entries.</p>}
       </section>
+
+      {drill != null && <ExpenseDrilldown split={split} label={drill} rows={exp} acres={acres} onClose={() => setDrill(null)} />}
 
       {editStages && stages.data && (
         <StageEditor

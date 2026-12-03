@@ -9,20 +9,28 @@ export const PALETTE = [
 
 export type BarRow = { label: string; value: number; extra: string }
 
-export default function ExpenseBars({ rows, empty = 'No expenses in this period.' }: { rows: BarRow[]; empty?: string }) {
+// Optional onSelect makes each row a button (crop Summary opens the row's entries).
+export default function ExpenseBars({ rows, empty = 'No expenses in this period.', onSelect }: { rows: BarRow[]; empty?: string; onSelect?: (label: string) => void }) {
   const max = Math.max(1, ...rows.map((r) => r.value))
   if (!rows.length) return <p className="text-sm text-stone-500">{empty}</p>
   return (
-    <ul className="space-y-3">
+    <ul className={onSelect ? 'space-y-1' : 'space-y-3'}>
       {rows.map((r, i) => {
         const [text, bar] = PALETTE[i % PALETTE.length]
-        return (
-          <li key={r.label} className="text-sm">
+        const body = (
+          <>
             <div className="flex items-baseline justify-between gap-2">
               <span className={`truncate font-medium ${text}`}>{r.label}</span>
               <span className="shrink-0"><span className={`font-semibold ${text}`}>{formatINR(r.value)}</span> <span className="text-xs text-stone-500">{r.extra}</span></span>
             </div>
             <div className="mt-1 h-2 rounded-full bg-white/80"><div className={`h-2 rounded-full ${bar}`} style={{ width: `${(r.value / max) * 100}%` }} /></div>
+          </>
+        )
+        return (
+          <li key={r.label} className="text-sm">
+            {onSelect ? (
+              <button onClick={() => onSelect(r.label)} className="-mx-2 block min-h-11 w-[calc(100%+1rem)] rounded-lg px-2 py-1 text-left hover:bg-white/70">{body}</button>
+            ) : body}
           </li>
         )
       })}
