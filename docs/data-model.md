@@ -52,9 +52,16 @@ each = Σ income.net_amount − Σ expense.net_amount
 | sowing_date | date | stage auto-suggest |
 | status | text | planned / active / harvested / closed |
 | harvest_date | date | |
-| gross_yield_qtl | numeric(10,2) | |
-| moisture_loss_pct | numeric(5,2) default 5 | |
-| net_yield_qtl | numeric(10,2) generated | gross × (1 − moisture / 100) |
+| gross_yield_qtl | numeric(10,2) | not used since 0006 (kept, copied into actual_yield_kg) |
+| moisture_loss_pct | numeric(5,2) default 5 | not used since 0006 |
+| net_yield_qtl | numeric(10,2) generated | not used since 0006 (net yield removed by owner) |
+| expected_yield_kg | numeric(12,2) | harvest: expected yield (0006) |
+| actual_yield_kg | numeric(12,2) | harvest: actual yield (0006) |
+| crop_reason | text | why this crop was chosen, e.g. market price high (0006) |
+| soil_test_date, soil_lab | date, text | soil test report (0006) |
+| soil_ph, soil_ec, soil_oc_pct | numeric | pH 0–14, EC dS/m, organic carbon % (0006) |
+| soil_n, soil_p, soil_k | numeric | available N / P / K, kg/ha (0006) |
+| soil_notes | text | soil test remarks / recommendation (0006) |
 | current_stage_id | uuid fk → crop_stages | stage the crop is in now; first stage on insert (migration 0004) |
 
 On insert: copy the 8 default stages into `crop_stages`, and matching `stage_guidance` rows into `tasks` (source = guidance).
@@ -146,7 +153,7 @@ Seed: `docs/stage-templates/paddy.md`.
 | --- | --- |
 | v_crop_stage_summary | per crop and stage: expense net, per acre, % share |
 | v_category_summary | per scope (crop / farm / machinery) and category: net, per acre, % share |
-| v_crop_profit | per crop: revenue, expense, profit, per acre, ROI %, cost-benefit ratio, profit / qtl, break-even yield and price |
+| v_crop_profit | per crop: revenue, expense, profit, per acre, ROI %, cost-benefit ratio, expected / actual yield (kg), profit / kg, break-even yield (kg / acre) and price / kg (0006) |
 | v_overall_profit | per farm and year (or season): crop profit + farm net + machinery net = overall profit, per acre |
 
 Per-acre basis: crop → `crops.area_acres`; farm and machinery → `farms.area_acres`.

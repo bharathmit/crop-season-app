@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import Sheet from '../../components/ui/Sheet'
-import { Button, ErrorText, Field, FormGrid, NumberInput, Select, TextInput, toNumberOrNull, toTextOrNull } from '../../components/ui/form'
+import { Button, ErrorText, Field, FormGrid, NumberInput, Select, TextArea, TextInput, toNumberOrNull, toTextOrNull } from '../../components/ui/form'
 import { capitalize, formatAcres } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 import { CROP_STATUSES, SEASONS, type Crop, type Farm } from '../../types/domain'
 import { dbMessage } from '../farms/data'
 import { useCropStages } from './data'
+
+const perAcreKg = (kg: number, acres: number) => (Math.round((kg / acres) * 10) / 10).toLocaleString('en-IN')
 
 export default function CropForm({
   crop,
@@ -35,8 +37,18 @@ export default function CropForm({
     sowing_date: crop?.sowing_date ?? '',
     status: crop?.status ?? 'active',
     harvest_date: crop?.harvest_date ?? '',
-    gross_yield_qtl: crop?.gross_yield_qtl?.toString() ?? '',
-    moisture_loss_pct: (crop?.moisture_loss_pct ?? 5).toString(),
+    expected_yield_kg: crop?.expected_yield_kg?.toString() ?? '',
+    actual_yield_kg: crop?.actual_yield_kg?.toString() ?? '',
+    crop_reason: crop?.crop_reason ?? '',
+    soil_test_date: crop?.soil_test_date ?? '',
+    soil_lab: crop?.soil_lab ?? '',
+    soil_ph: crop?.soil_ph?.toString() ?? '',
+    soil_ec: crop?.soil_ec?.toString() ?? '',
+    soil_oc_pct: crop?.soil_oc_pct?.toString() ?? '',
+    soil_n: crop?.soil_n?.toString() ?? '',
+    soil_p: crop?.soil_p?.toString() ?? '',
+    soil_k: crop?.soil_k?.toString() ?? '',
+    soil_notes: crop?.soil_notes ?? '',
     current_stage_id: crop?.current_stage_id ?? '',
   })
   // Edit only: current stage picker (active stages, plus the saved one).
@@ -48,9 +60,9 @@ export default function CropForm({
   const set = (k: K) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
 
   const farm = farms.find((x) => x.id === f.farm_id)
-  const gross = toNumberOrNull(f.gross_yield_qtl)
-  const moisture = toNumberOrNull(f.moisture_loss_pct) ?? 0
-  const netYield = gross == null ? null : Math.round(gross * (1 - moisture / 100) * 100) / 100
+  const acresNum = toNumberOrNull(f.area_acres)
+  const expected = toNumberOrNull(f.expected_yield_kg)
+  const actual = toNumberOrNull(f.actual_yield_kg)
 
   async function save(e?: FormEvent) {
     e?.preventDefault()
@@ -62,6 +74,10 @@ export default function CropForm({
     if (!season) return setError('Enter the season name.')
     if (!year || year < 2000 || year > 2100) return setError('Enter a valid year.')
     if (!acres || acres <= 0) return setError('Enter the crop area in acres.')
+    const ph = toNumberOrNull(f.soil_ph)
+    if (ph != null && (ph < 0 || ph > 14)) return setError('Soil pH must be between 0 and 14.')
+    const nums = [expected, actual, toNumberOrNull(f.soil_ec), toNumberOrNull(f.soil_oc_pct), toNumberOrNull(f.soil_n), toNumberOrNull(f.soil_p), toNumberOrNull(f.soil_k)]
+    if (nums.some((n) => n != null && (Number.isNaN(n) || n < 0))) return setError('Yield and soil values must be numbers, 0 or more.')
     setBusy(true)
     const row = {
       farm_id: f.farm_id,
@@ -73,8 +89,18 @@ export default function CropForm({
       sowing_date: toTextOrNull(f.sowing_date),
       status: f.status as Crop['status'],
       harvest_date: toTextOrNull(f.harvest_date),
-      gross_yield_qtl: gross,
-      moisture_loss_pct: moisture,
+      expected_yield_kg: expected,
+      actual_yield_kg: actual,
+      crop_reason: toTextOrNull(f.crop_reason),
+      soil_test_date: toTextOrNull(f.soil_test_date),
+      soil_lab: toTextOrNull(f.soil_lab),
+      soil_ph: ph,
+      soil_ec: toNumberOrNull(f.soil_ec),
+      soil_oc_pct: toNumberOrNull(f.soil_oc_pct),
+      soil_n: toNumberOrNull(f.soil_n),
+      soil_p: toNumberOrNull(f.soil_p),
+      soil_k: toNumberOrNull(f.soil_k),
+      soil_notes: toTextOrNull(f.soil_notes),
       ...(crop && f.current_stage_id ? { current_stage_id: f.current_stage_id } : {}),
     }
     const res = crop
@@ -150,19 +176,46 @@ export default function CropForm({
           )}
         </FormGrid>
 
-        {crop && (
-          <fieldset className="rounded-xl border border-stone-200 p-4">
-            <legend className="px-1 text-sm font-semibold text-stone-800">Harvest</legend>
-            <FormGrid>
-              <Field label="Harvest date"><TextInput type="date" value={f.harvest_date} onChange={set('harvest_date')} /></Field>
-              <Field label="Gross yield (quintal)"><NumberInput value={f.gross_yield_qtl} onChange={set('gross_yield_qtl')} /></Field>
-              <Field label="Moisture loss (%)"><NumberInput value={f.moisture_loss_pct} onChange={set('moisture_loss_pct')} /></Field>
-              <div className="self-end rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900">
-                Net yield: <strong>{netYield == null ? '—' : `${netYield} qtl`}</strong>
+        <Field label="Why this crop?" hint="e.g. market has a high price, suits the soil, water available.">
+          <TextArea value={f.crop_reason} onChange={set('crop_reason')} />
+        </Field>
+
+        <fieldset className="rounded-xl border border-stone-200 p-4">
+          <legend className="px-1 text-sm font-semibold text-stone-800">Harvest</legend>
+          <FormGrid>
+            <Field label="Expected yield (kg)" hint={expected != null && acresNum ? `${perAcreKg(expected, acresNum)} kg / acre` : undefined}>
+              <NumberInput value={f.expected_yield_kg} onChange={set('expected_yield_kg')} />
+            </Field>
+            {crop && <Field label="Harvest date"><TextInput type="date" value={f.harvest_date} onChange={set('harvest_date')} /></Field>}
+            {crop && (
+              <Field label="Actual yield (kg)" hint={actual != null && acresNum ? `${perAcreKg(actual, acresNum)} kg / acre` : undefined}>
+                <NumberInput value={f.actual_yield_kg} onChange={set('actual_yield_kg')} />
+              </Field>
+            )}
+            {crop && expected != null && actual != null && expected > 0 && (
+              <div className={`self-end rounded-lg px-3 py-2 text-sm ${actual >= expected ? 'bg-green-50 text-green-900' : 'bg-amber-50 text-amber-900'}`}>
+                Actual vs expected: <strong>{actual - expected >= 0 ? '+' : ''}{(actual - expected).toLocaleString('en-IN')} kg ({Math.round((actual / expected) * 1000) / 10}%)</strong>
               </div>
-            </FormGrid>
-          </fieldset>
-        )}
+            )}
+          </FormGrid>
+        </fieldset>
+
+        <fieldset className="rounded-xl border border-stone-200 p-4">
+          <legend className="px-1 text-sm font-semibold text-stone-800">Soil test report</legend>
+          <FormGrid>
+            <Field label="Test date"><TextInput type="date" value={f.soil_test_date} onChange={set('soil_test_date')} /></Field>
+            <Field label="Lab / tested by"><TextInput value={f.soil_lab} onChange={set('soil_lab')} placeholder="e.g. Soil Testing Lab, Villupuram" /></Field>
+            <Field label="pH"><NumberInput value={f.soil_ph} onChange={set('soil_ph')} placeholder="e.g. 7.2" /></Field>
+            <Field label="EC (dS/m)"><NumberInput value={f.soil_ec} onChange={set('soil_ec')} placeholder="e.g. 0.4" /></Field>
+            <Field label="Organic carbon (%)"><NumberInput value={f.soil_oc_pct} onChange={set('soil_oc_pct')} placeholder="e.g. 0.5" /></Field>
+            <Field label="Nitrogen N (kg/ha)"><NumberInput value={f.soil_n} onChange={set('soil_n')} /></Field>
+            <Field label="Phosphorus P (kg/ha)"><NumberInput value={f.soil_p} onChange={set('soil_p')} /></Field>
+            <Field label="Potassium K (kg/ha)"><NumberInput value={f.soil_k} onChange={set('soil_k')} /></Field>
+          </FormGrid>
+          <Field label="Remarks / recommendation" className="mt-4">
+            <TextArea value={f.soil_notes} onChange={set('soil_notes')} placeholder="e.g. Low zinc – apply 25 kg ZnSO4 / ha" />
+          </Field>
+        </fieldset>
         <ErrorText>{error}</ErrorText>
         <button type="submit" hidden />
       </form>

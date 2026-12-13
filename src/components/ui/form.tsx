@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, ButtonHTMLAttributes } from 'react'
+import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, ButtonHTMLAttributes, TextareaHTMLAttributes } from 'react'
 
 // Inputs use text-base (16 px) so iOS does not zoom; min height 44 px for touch.
 const control =
@@ -21,6 +21,10 @@ export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
 // Decimal keypad on phones.
 export function NumberInput(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input type="text" inputMode="decimal" autoComplete="off" {...props} className={`${control} ${props.className ?? ''}`} />
+}
+
+export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea rows={3} {...props} className={`${control} ${props.className ?? ''}`} />
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {

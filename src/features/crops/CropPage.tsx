@@ -6,7 +6,7 @@ import Bars, { groupExpense } from '../../components/ExpenseBars'
 import { NetIcon, TILE } from '../../components/MoneyTiles'
 import Sheet from '../../components/ui/Sheet'
 import { Button, ErrorText, Field, Select } from '../../components/ui/form'
-import { daysSince, formatAcres, todayISO } from '../../lib/format'
+import { daysSince, formatAcres, formatDate, todayISO } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 import { useRows } from '../../lib/useRows'
 import type { Crop, Farm } from '../../types/domain'
@@ -21,6 +21,8 @@ import TaskForm from '../tasks/TaskForm'
 import { useTasks, type TaskRow } from '../tasks/data'
 
 type Profit = { revenue: number | null; expense: number | null; profit: number | null }
+const num = (v: number | null) => (v == null ? null : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 }))
+const kg = (v: number | null) => (v == null ? '—' : `${num(v)}`)
 type Tab = 'summary' | 'entries' | 'tasks'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'summary', label: 'Summary' },
@@ -62,14 +64,14 @@ export default function CropPage({ crop, farm, onEdit, onChanged }: { crop: Crop
         ))}
       </div>
 
-      {tab === 'summary' && <Summary crop={crop} tasks={tasks.data ?? []} moneyKey={moneyKey} onChanged={onChanged} />}
+      {tab === 'summary' && <Summary crop={crop} tasks={tasks.data ?? []} moneyKey={moneyKey} onChanged={onChanged} onEdit={onEdit} />}
       {tab === 'entries' && <EntriesPage scope="crop" embedded onSaved={() => setMoneyKey((k) => k + 1)} />}
       {tab === 'tasks' && <CropTasks crop={crop} tasks={tasks.data ?? []} loading={tasks.loading} onChanged={() => setTaskKey((k) => k + 1)} />}
     </>
   )
 }
 
-function Summary({ crop, tasks, moneyKey, onChanged }: { crop: Crop; tasks: TaskRow[]; moneyKey: number; onChanged: () => void }) {
+function Summary({ crop, tasks, moneyKey, onChanged, onEdit }: { crop: Crop; tasks: TaskRow[]; moneyKey: number; onChanged: () => void; onEdit: () => void }) {
   const stages = useCropStages(crop.id)
   const profit = useRows<Profit>(() => supabase.from('v_crop_profit').select('revenue, expense, profit').eq('crop_id', crop.id).maybeSingle(), [crop.id, moneyKey])
   const txs = useCropTransactions(crop.id)
@@ -111,6 +113,18 @@ function Summary({ crop, tasks, moneyKey, onChanged }: { crop: Crop; tasks: Task
   const tile = 'flex items-start gap-3 rounded-2xl border p-3 sm:p-4'
   const label = 'text-xs font-bold text-stone-800'
   const cash = Number(profit.data?.profit ?? 0)
+  const yieldPct = crop.expected_yield_kg && crop.actual_yield_kg != null ? Math.round((Number(crop.actual_yield_kg) / Number(crop.expected_yield_kg)) * 1000) / 10 : null
+  const soil: [string, string | null][] = [
+    ['Test date', crop.soil_test_date ? formatDate(crop.soil_test_date) : null],
+    ['Lab', crop.soil_lab],
+    ['pH', num(crop.soil_ph)],
+    ['EC', crop.soil_ec == null ? null : `${num(crop.soil_ec)} dS/m`],
+    ['Organic carbon', crop.soil_oc_pct == null ? null : `${num(crop.soil_oc_pct)}%`],
+    ['N', crop.soil_n == null ? null : `${num(crop.soil_n)} kg/ha`],
+    ['P', crop.soil_p == null ? null : `${num(crop.soil_p)} kg/ha`],
+    ['K', crop.soil_k == null ? null : `${num(crop.soil_k)} kg/ha`],
+  ]
+  const hasSoil = soil.some(([, v]) => v) || !!crop.soil_notes
 
   return (
     <div className="space-y-4">
@@ -167,11 +181,43 @@ function Summary({ crop, tasks, moneyKey, onChanged }: { crop: Crop; tasks: Task
         </Link>
         <div className={`${tile} border-violet-100 bg-violet-50`}>
           <Wheat aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-violet-700" />
-          <div className="min-w-0 flex-1"><p className={label}>Net yield</p><p className="mt-2 text-base font-semibold">{crop.net_yield_qtl == null ? '—' : `${crop.net_yield_qtl} qtl`}</p></div>
+          <div className="min-w-0 flex-1">
+            <p className={label}>Yield (kg)</p>
+            <p className="mt-2 text-[13px] sm:text-sm">Expected <strong>{kg(crop.expected_yield_kg)}</strong></p>
+            <p className="text-[13px] sm:text-sm">Actual <strong>{kg(crop.actual_yield_kg)}</strong></p>
+            {yieldPct != null && <p className={`text-xs font-semibold ${yieldPct >= 100 ? 'text-green-700' : 'text-amber-700'}`}>{yieldPct}% of expected</p>}
+          </div>
         </div>
         <div className={`${tile} col-span-2 md:col-span-1 ${TILE.net.box}`}>
           <NetIcon net={cash} className="mt-0.5 h-5 w-5 shrink-0" />
           <div className="min-w-0 flex-1"><p className={label}>Cash profit</p><AmountWithPerAcre amount={profit.data?.profit} acres={acres} className={`mt-2 ${cash < 0 ? 'text-red-700' : 'text-green-700'}`} /></div>
+        </div>
+      </section>
+
+      {/* Why this crop + soil test report (edited in the crop form) */}
+      <section className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-2xl border border-sky-100 bg-sky-50/60 p-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-sky-900">Why this crop</h3>
+            <button onClick={onEdit} aria-label="Edit why this crop" className="grid h-11 w-11 place-items-center rounded-full text-sky-700 hover:bg-sky-100"><Pencil className="h-4 w-4" /></button>
+          </div>
+          {crop.crop_reason ? <p className="whitespace-pre-line break-words text-sm text-stone-800">{crop.crop_reason}</p> : <p className="text-sm text-stone-500">Not added. Tap the pencil to add why you chose this crop.</p>}
+        </div>
+        <div className="rounded-2xl border border-orange-100 bg-orange-50/60 p-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-orange-900">Soil test report</h3>
+            <button onClick={onEdit} aria-label="Edit soil test report" className="grid h-11 w-11 place-items-center rounded-full text-orange-700 hover:bg-orange-100"><Pencil className="h-4 w-4" /></button>
+          </div>
+          {hasSoil ? (
+            <>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4">
+                {soil.map(([k, v]) => (
+                  <div key={k} className="min-w-0"><dt className="text-xs font-semibold text-orange-800">{k}</dt><dd className="break-words text-stone-800">{v ?? '—'}</dd></div>
+                ))}
+              </dl>
+              {crop.soil_notes && <p className="mt-2 whitespace-pre-line break-words text-sm text-stone-700"><span className="font-semibold text-orange-800">Remarks: </span>{crop.soil_notes}</p>}
+            </>
+          ) : <p className="text-sm text-stone-500">No soil test added. Tap the pencil to add the report.</p>}
         </div>
       </section>
 

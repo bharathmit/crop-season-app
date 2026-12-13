@@ -14,8 +14,8 @@ type Status = 'all' | 'active' | 'closed'
 type Name = 'pl' | 'compare' | 'checklist'
 type Profit = {
   crop_id: string; revenue: number; expense: number; profit: number; revenue_per_acre: number; expense_per_acre: number; profit_per_acre: number
-  roi_pct: number | null; cost_benefit_ratio: number | null; net_yield_qtl: number | null; profit_per_qtl: number | null; produce_price_per_qtl: number | null
-  breakeven_yield_qtl_per_acre: number | null; breakeven_price_per_qtl: number | null
+  roi_pct: number | null; cost_benefit_ratio: number | null; expected_yield_kg: number | null; actual_yield_kg: number | null; profit_per_kg: number | null; produce_price_per_qtl: number | null
+  breakeven_yield_kg_per_acre: number | null; breakeven_price_per_kg: number | null
 }
 type StageRow = { crop_id: string; stage_name: string; sort_order: number; expense_net: number; expense_per_acre: number; share_pct: number | null }
 type CatRow = { crop_id: string; category_name: string; entry_type: string; sort_order: number; net_total: number; net_per_acre: number; share_pct: number | null }
@@ -46,24 +46,27 @@ const statusText = (c: CropWithStage) => (c.status === 'closed' ? 'Closed' : c.s
 const seasonText = (c: CropWithStage) => `Sowing ${c.sowing_date ? formatDate(c.sowing_date) : '—'} to Harvest ${c.harvest_date ? formatDate(c.harvest_date) : 'not yet'}`
 
 const m = (v: number | null | undefined): Cell => ({ v, k: 'money' })
-const qtl = (v: number | null | undefined): Cell => (v == null ? { v: null, k: 'number' } : `${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })} qtl`)
+const kg = (v: number | null | undefined): Cell => (v == null ? { v: null, k: 'number' } : `${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })} kg`)
+const num = (v: number | null | undefined, unit = '') => (v == null ? '—' : `${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}${unit}`)
+// Expected vs actual yield: difference in kg and actual as % of expected.
+const yieldDiff = (e: number | null | undefined, a: number | null | undefined) => (e == null || a == null ? null : Math.round((Number(a) - Number(e)) * 100) / 100)
+const yieldPct = (e: number | null | undefined, a: number | null | undefined) => (!e || a == null ? null : Math.round((Number(a) / Number(e)) * 1000) / 10)
 const pct = (v: number | null | undefined): Cell => ({ v, k: 'pct' })
 const perAc = (v: number | null | undefined, acres: number) => (v == null || !acres ? null : Math.round((Number(v) / acres) * 100) / 100)
 const share = (v: number, total: number) => (total ? `${Math.round((v / total) * 1000) / 10}%` : '')
-const CASH_NOTE = 'Cash basis: own labour and farm-made inputs are not costed. Break-even yield = expense per acre ÷ average sale price (shown after a produce sale in quintals is entered).'
+const CASH_NOTE = 'Cash basis: own labour and farm-made inputs are not costed. Per-kg figures use the actual yield. Break-even yield = expense per acre ÷ average sale price (shown after a produce sale in quintals is entered).'
 
-function plRows(p: Profit | undefined, acres: number): Cell[][] {
+function plRows(p: Profit | undefined): Cell[][] {
   return [
     ['Total revenue', m(p?.revenue ?? 0), m(p?.revenue_per_acre ?? 0)],
     ['Total expense', m(p?.expense ?? 0), m(p?.expense_per_acre ?? 0)],
     ['Net profit / loss', m(p?.profit ?? 0), m(p?.profit_per_acre ?? 0)],
     ['ROI', pct(p?.roi_pct), ''],
     ['Cost-benefit ratio (revenue ÷ expense)', { v: p?.cost_benefit_ratio, k: 'number' }, ''],
-    ['Net yield', qtl(p?.net_yield_qtl), qtl(perAc(p?.net_yield_qtl, acres))],
     ['Average sale price / qtl', m(p?.produce_price_per_qtl), ''],
-    ['Profit per quintal', m(p?.profit_per_qtl), ''],
-    ['Break-even yield (qtl / acre)', '', qtl(p?.breakeven_yield_qtl_per_acre)],
-    ['Break-even price / qtl', m(p?.breakeven_price_per_qtl), ''],
+    ['Profit per kg', m(p?.profit_per_kg), ''],
+    ['Break-even yield (kg / acre)', '', kg(p?.breakeven_yield_kg_per_acre)],
+    ['Break-even price / kg', m(p?.breakeven_price_per_kg), ''],
   ]
 }
 
@@ -118,7 +121,6 @@ export default function CropReports() {
   const detailsAndPL = (c: CropWithStage, p?: Profit): Section => {
     const age = daysSince(c.sowing_date)
     const days = c.harvest_date && c.sowing_date ? Math.round((Date.parse(c.harvest_date) - Date.parse(c.sowing_date)) / 86400000) : age
-    const ac = Number(c.area_acres)
     const d = (label: string, v: Cell): Cell[] => [label, v, '']
     return {
       heading: `${cropLabel(c)} · Crop details & profit / loss`,
@@ -132,10 +134,9 @@ export default function CropReports() {
             d('Area', formatAcres(c.area_acres)), d('Status', statusText(c)), d('Current stage', c.current_stage?.name ?? '—'),
             d('Sowing date', c.sowing_date ? formatDate(c.sowing_date) : '—'), d('Harvest date', c.harvest_date ? formatDate(c.harvest_date) : 'Not yet'),
             d('Days', days == null ? '—' : `${days} days${c.harvest_date ? ' (sowing to harvest)' : ' since sowing'}`),
-            d('Gross yield', qtl(c.gross_yield_qtl)), d('Moisture loss', pct(c.moisture_loss_pct)),
           ],
         },
-        { label: 'Profit / loss', color: '#0ea5e9', rows: plRows(p, ac) },
+        { label: 'Profit / loss', color: '#0ea5e9', rows: plRows(p) },
       ],
       note: CASH_NOTE,
     }
@@ -194,6 +195,9 @@ export default function CropReports() {
             detail('Crop', (c) => `${c.crop_name}${c.variety ? ` (${c.variety})` : ''}`), detail('Season', (c) => `${c.season} ${c.season_year}`), detail('Farm', (c) => farmName(c.farm_id)),
             detail('Area', (c) => formatAcres(c.area_acres)), detail('Status', statusText), detail('Current stage', (c) => c.current_stage?.name ?? '—'),
             detail('Sowing date', (c) => (c.sowing_date ? formatDate(c.sowing_date) : '—')), detail('Harvest date', (c) => (c.harvest_date ? formatDate(c.harvest_date) : 'Not yet')),
+            detail('Why this crop', (c) => c.crop_reason ?? '—'),
+            detail('Soil test date', (c) => (c.soil_test_date ? formatDate(c.soil_test_date) : '—')), detail('Soil pH', (c) => num(c.soil_ph)), detail('Soil EC', (c) => num(c.soil_ec, ' dS/m')),
+            detail('Organic carbon', (c) => num(c.soil_oc_pct, '%')), detail('N / P / K (kg/ha)', (c) => `${num(c.soil_n)} / ${num(c.soil_p)} / ${num(c.soil_k)}`),
           ],
         },
         {
@@ -203,7 +207,9 @@ export default function CropReports() {
             line('Total expense', pa?.expense, pa?.expense_per_acre, pb?.expense, pb?.expense_per_acre),
             line('Net profit / loss', pa?.profit, pa?.profit_per_acre, pb?.profit, pb?.profit_per_acre),
             ['ROI', pct(pa?.roi_pct), '', pct(pb?.roi_pct), '', ''],
-            ['Net yield', qtl(pa?.net_yield_qtl), qtl(perAc(pa?.net_yield_qtl, a.area_acres)), qtl(pb?.net_yield_qtl), qtl(perAc(pb?.net_yield_qtl, b.area_acres)), ''],
+            ['Expected yield', kg(pa?.expected_yield_kg), kg(perAc(pa?.expected_yield_kg, a.area_acres)), kg(pb?.expected_yield_kg), kg(perAc(pb?.expected_yield_kg, b.area_acres)), kg(diff(perAc(pa?.expected_yield_kg, a.area_acres), perAc(pb?.expected_yield_kg, b.area_acres)))],
+            ['Actual yield', kg(pa?.actual_yield_kg), kg(perAc(pa?.actual_yield_kg, a.area_acres)), kg(pb?.actual_yield_kg), kg(perAc(pb?.actual_yield_kg, b.area_acres)), kg(diff(perAc(pa?.actual_yield_kg, a.area_acres), perAc(pb?.actual_yield_kg, b.area_acres)))],
+            ['Actual vs expected', pct(yieldPct(pa?.expected_yield_kg, pa?.actual_yield_kg)), '', pct(yieldPct(pb?.expected_yield_kg, pb?.actual_yield_kg)), '', ''],
             ['Average sale price / qtl', m(pa?.produce_price_per_qtl), '', m(pb?.produce_price_per_qtl), '', ''],
           ],
           note: 'Per acre values make crops of different sizes comparable. A - B / acre: positive means A is higher.',
@@ -279,7 +285,37 @@ export default function CropReports() {
           heading: `${lab} · Profit / loss`, tone: 'info', boldFirst: true,
           columns: [{ header: 'Metric', pdfWidth: 200 }, { header: 'Total', align: 'right', pdfWidth: 95 }, { header: 'Per acre', align: 'right', pdfWidth: 85 }],
           // Revenue, expense and net are in the tiles at the top.
-          rows: plRows(p, ac).slice(3), note: CASH_NOTE,
+          rows: plRows(p).slice(3), note: CASH_NOTE,
+        })
+        // Harvest: expected vs actual yield
+        const e = c.expected_yield_kg, y = c.actual_yield_kg
+        sections.push({
+          heading: `${lab} · Harvest: expected vs actual yield`, tone: 'info', boldFirst: true,
+          columns: [{ header: 'Yield', pdfWidth: 200 }, { header: 'Total', align: 'right', pdfWidth: 95 }, { header: 'Per acre', align: 'right', pdfWidth: 85 }],
+          rows: [
+            ['Expected yield', kg(e), kg(perAc(e, ac))],
+            ['Actual yield', kg(y), kg(perAc(y, ac))],
+            ['Difference (actual - expected)', kg(yieldDiff(e, y)), kg(perAc(yieldDiff(e, y), ac))],
+            ['Actual as % of expected', pct(yieldPct(e, y)), ''],
+          ],
+        })
+        // Soil test report (label / value pairs) and why this crop
+        const soil: Cell[][] = [
+          ['Test date', c.soil_test_date ? formatDate(c.soil_test_date) : '—'], ['Lab / tested by', c.soil_lab ?? '—'],
+          ['pH', num(c.soil_ph)], ['EC', num(c.soil_ec, ' dS/m')],
+          ['Organic carbon', num(c.soil_oc_pct, '%')], ['Nitrogen (N)', num(c.soil_n, ' kg/ha')],
+          ['Phosphorus (P)', num(c.soil_p, ' kg/ha')], ['Potassium (K)', num(c.soil_k, ' kg/ha')],
+        ]
+        const sh = soil.length / 2
+        sections.push({
+          heading: `${lab} · Soil test report`, kv: true, tone: 'info',
+          columns: [{ header: 'Detail' }, { header: 'Value' }, { header: 'Detail' }, { header: 'Value' }],
+          rows: [...Array.from({ length: sh }, (_, i) => [...soil[i], ...soil[i + sh]]), ...(c.soil_notes ? [['Remarks', c.soil_notes, '', ''] as Cell[]] : [])],
+        })
+        sections.push({
+          heading: `${lab} · Why this crop`, kv: true, tone: 'info',
+          columns: [{ header: 'Detail' }, { header: 'Value' }, { header: 'Detail' }, { header: 'Value' }],
+          rows: [['Reason', c.crop_reason ?? 'Not added', '', '']],
         })
       }
       // 2. Expense by stage and by category (bar after each name)

@@ -49,6 +49,18 @@ export interface Crop {
   gross_yield_qtl: number | null
   moisture_loss_pct: number
   net_yield_qtl: number | null
+  expected_yield_kg: number | null
+  actual_yield_kg: number | null
+  crop_reason: string | null
+  soil_test_date: string | null
+  soil_lab: string | null
+  soil_ph: number | null
+  soil_ec: number | null
+  soil_oc_pct: number | null
+  soil_n: number | null
+  soil_p: number | null
+  soil_k: number | null
+  soil_notes: string | null
   current_stage_id: Uuid | null
   created_at: string
 }

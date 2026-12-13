@@ -25,7 +25,7 @@ await run(`set role authenticated; set request.jwt.claim.sub = '${U1}';`)
 await run(`select seed_my_defaults(); select seed_my_defaults();`)
 await q(`select (select count(*) from categories) cats, (select count(*) from items) items, (select count(*) from stage_guidance) guidance`, 'seeded (idempotent)')
 const [farm] = await q(`insert into farms (name, area_acres) values ('Villupuram', 10) returning id`)
-const [crop] = await q(`insert into crops (farm_id, crop_name, variety, season, season_year, area_acres, gross_yield_qtl) values ('${farm.id}','paddy','White Ponni','Samba',2026,5.5,150) returning id, net_yield_qtl`, 'crop')
+const [crop] = await q(`insert into crops (farm_id, crop_name, variety, season, season_year, area_acres, expected_yield_kg, actual_yield_kg, crop_reason, soil_ph) values ('${farm.id}','paddy','White Ponni','Samba',2026,5.5,16000,15000,'Market price high',6.8) returning id, expected_yield_kg, actual_yield_kg`, 'crop')
 await q(`select c.crop_name, s.name current_stage from crops c join crop_stages s on s.id=c.current_stage_id`, 'current stage on insert')
 await q(`select s.sort_order, s.name, count(k.id) guidance_tasks from crop_stages s left join tasks k on k.crop_stage_id=s.id where s.crop_id='${crop.id}' group by s.id order by s.sort_order`, 'auto stages + guidance tasks')
 const [mach] = await q(`insert into machinery (farm_id, name, type) values ('${farm.id}','Tractor','tractor') returning id`)
@@ -55,7 +55,7 @@ update tasks set status='done' where title='Summer ploughing';
 await q(`select scope, source, title, status, done_on is not null as stamped, (farm_id is not null) has_farm, (due_date < current_date and status='open') overdue from tasks where source='manual' or title='Summer ploughing' order by scope, title`, 'tasks (manual + one guidance done)')
 await q(`select stage_name, expense_net, expense_per_acre, share_pct from v_crop_stage_summary where crop_id='${crop.id}' order by sort_order`, 'v_crop_stage_summary')
 await q(`select scope, entry_type, category_name, net_total, net_per_acre, share_pct from v_category_summary order by scope, entry_type, sort_order`, 'v_category_summary')
-await q(`select revenue, expense, profit, profit_per_acre, roi_pct, cost_benefit_ratio, profit_per_qtl, produce_price_per_qtl, breakeven_yield_qtl_per_acre, breakeven_price_per_qtl from v_crop_profit`, 'v_crop_profit')
+await q(`select revenue, expense, profit, profit_per_acre, roi_pct, cost_benefit_ratio, expected_yield_kg, actual_yield_kg, profit_per_kg, produce_price_per_qtl, breakeven_yield_kg_per_acre, breakeven_price_per_kg from v_crop_profit`, 'v_crop_profit')
 await q(`select year, crop_net, farm_net, machinery_net, overall_profit, overall_per_acre from v_overall_profit order by year`, 'v_overall_profit')
 // negative checks
 for (const [label, sql] of [
